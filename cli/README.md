@@ -1,14 +1,14 @@
 # SANZO Music CLI
 
-使用终端管理 SANZO 网站：创作、语音、Studio、作品与素材、专辑、封面、公开发布和账号管理。基于网站现有 HTTP API，不需要在客户端配置 DeepSeek 或 RunningHub 密钥。
+这是 [sanzomusic.com](https://sanzomusic.com) 的专用 CLI，安装后直接操作网站上的创作、语音、Studio、作品与素材、专辑、封面、公开发布和账号管理。网站地址已内置，只需登录网站账号即可使用，无需配置网址、运行本地服务器或填写 DeepSeek / RunningHub 密钥。
 
-需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.1.0`。
+需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.2.0`。
 
 ## 安装
 
 ```sh
-# 直接从 GitHub 安装固定版本
-npm install -g 'git+https://github.com/Bandukids/sanzo-music.git#sanzo-cli-v0.1.0'
+# 直接安装 GitHub Release
+npm install -g https://github.com/Bandukids/sanzo-music/releases/download/sanzo-cli-v0.2.0/sanzo-music-cli-0.2.0.tgz
 
 # 或：克隆后安装独立 CLI
 git clone https://github.com/Bandukids/sanzo-music.git
@@ -16,45 +16,42 @@ cd sanzo-music
 npm install -g ./cli
 
 # 或：安装 GitHub Release 附件
-npm install -g ./sanzo-music-cli-0.1.0.tgz
+npm install -g ./sanzo-music-cli-0.2.0.tgz
 
 sanzo --version
 sanzo --help
 sanzo songs create --help
 ```
 
-源码可直接运行 `node cli/bin/sanzo.mjs` 或 `npm run cli -- ...`。CLI 不负责启动网站，使用前需启动自托管服务或连接已有的 SANZO 站点。
+源码也可直接运行 `node cli/bin/sanzo.mjs` 或 `npm run cli -- ...`，同样连接线上 sanzomusic.com。
 
-## 登录与配置
+## 登录后直接使用
 
 ```sh
-sanzo config set-url http://127.0.0.1:4173
-sanzo config show
-
-# 首次受邀设置密码（已有密码时跳过）
-sanzo auth accept --invite 'http://127.0.0.1:4173/login/#invite=TOKEN'
-
-# 密码交互输入且不回显
+# 使用 sanzomusic.com 的邮箱和密码，密码交互输入且不回显
 sanzo auth login --email you@example.com
 sanzo auth status
-sanzo auth logout
+sanzo jobs list
+sanzo assets list
+sanzo songs create --styles 'warm piano pop' --lyrics @lyrics.txt --wait
 
 # 自动化：从秘密文件或密码管理器通过 stdin 传入，避免命令行参数暴露密码
 sanzo auth login --email you@example.com --password-stdin < /secure/password.txt
+
+# 如需使用管理员发给你的邀请设置密码
+sanzo auth accept --invite 'https://sanzomusic.com/login/#invite=TOKEN'
+sanzo auth logout
 ```
 
-自托管服务使用 `/api/auth/login`。Sites 等外部登录托管部署没有此接口：先在浏览器正常登录，再从该站点请求中复制 **Cookie 请求头的值**，通过标准输入导入。不要包含 `Cookie:` 前缀或 `Set-Cookie` 的属性。
+登录状态自动保存到 `~/.config/sanzo/config.json`（遵循 `XDG_CONFIG_HOME`），无需创建或编辑此文件。文件只存登录会话，权限为 `0600`；密码不落盘。会话过期时重新运行 `sanzo auth login`，`auth logout` 退出网站会话并清除本地副本。没有网站账号时先在 [网站登录页](https://sanzomusic.com/login/) 注册。
+
+也可导入 sanzomusic.com 的浏览器 Cookie，或为自动化临时提供 `SANZO_COOKIE`。导入值是该网站请求中的 Cookie 值，不含 `Cookie:` 前缀；导入前会验证账号。一般用户直接邮箱登录即可。
 
 ```sh
-sanzo --url https://music.example.com auth import-cookie --cookie-stdin < /secure/cookie.txt
-sanzo --url https://music.example.com account show
+sanzo auth import-cookie --cookie-stdin < /secure/sanzomusic-cookie.txt
 ```
 
-导入前会用 `/api/account` 验证 Cookie。服务器必须允许带该 Cookie 的非浏览器 API 请求；如果托管平台要求额外认证，应先在平台配置相应访问方式。外部托管会话退出时 CLI 清除本地副本，返回的 `serverSessionRevoked: false` 表示还需在浏览器退出以撤销平台会话。
-
-默认配置为 `~/.config/sanzo/config.json`（遵循 `XDG_CONFIG_HOME`），文件权限 `0600`，目录首次创建为 `0700`。Cookie 按完整站点 origin 隔离，不会发送给其他站点，不跟随 HTTP 跳转，密码不落盘。配置展示不输出 Cookie。`SANZO_COOKIE` 可以临时提供当前站点的 Cookie；退出后请自行从调用环境移除此变量。对外部服务的 API 密钥仍由服务端保管。
-
-优先级：`--url` → `SANZO_URL` → 配置 → `http://127.0.0.1:4173`；`--config` → `SANZO_CONFIG` → 默认路径。站点地址只含协议、域名和端口，不支持路径前缀。
+从 v0.1 升级后，CLI 自动复用原先属于 `https://sanzomusic.com` 的登录会话。已删除网址配置命令、`--url` 和 `--config`；旧的 `SANZO_URL`、`SANZO_CONFIG`、本地地址及其他网站会话不再生效。所有请求固定发送到 `https://sanzomusic.com`，不会跟随 API 跳转到其他域名。
 
 ## 歌曲与 ABC
 
@@ -204,7 +201,7 @@ sanzo api GET /api/account
 sanzo api POST /api/assistant --data @assistant.json
 ```
 
-管理员接口和 `/healthz` 仅在自托管 Node 服务提供，权限由服务端检查。`state` 支持 `workspace`、`uploads`、`training`、`explore`、`people`；保存必须显式提供读取到的 revision。版本冲突返回 HTTP 409 和服务器当前状态，不会自动覆盖其他页面编辑。`api` 只访问当前站点 `/api/`，DELETE 需 `--yes`。
+管理员接口使用 sanzomusic.com 的管理员权限，普通账号无法使用。`state` 支持 `workspace`、`uploads`、`training`、`explore`、`people`；保存必须显式提供读取到的 revision。版本冲突返回 HTTP 409 和服务器当前状态，不会自动覆盖其他页面编辑。`api` 只访问 sanzomusic.com 的 `/api/`，DELETE 需 `--yes`。
 
 ## 输出与退出码
 
@@ -214,7 +211,7 @@ sanzo api POST /api/assistant --data @assistant.json
 | --- | --- |
 | 0 | 成功 |
 | 1 | 网络、HTTP、文件或其他运行错误 |
-| 2 | 参数或配置错误 |
+| 2 | 参数错误 |
 | 3 | 登录、权限或登录跳转问题 |
 | 4 | 状态版本冲突 |
 | 5 | 生成任务失败或提交结果未知 |
@@ -223,7 +220,7 @@ sanzo api POST /api/assistant --data @assistant.json
 
 ## 范围与开发
 
-本 CLI 覆盖已接入的服务器功能。播放器、五线谱/简谱视觉预览、浏览器本地 ABC 合成等界面功能仍在网站使用；Woosh 音效与模型训练尚未开放。服务器脚本中的部署、备份、恢复、Cloudflare 隧道和操作系统定时任务不由 HTTP CLI 代管，继续按仓库运维文档操作。
+本 CLI 用于操作 sanzomusic.com 已接入的功能。播放器、五线谱/简谱视觉预览、浏览器本地 ABC 合成等界面功能仍在网站使用；Woosh 音效与模型训练尚未开放。
 
 ```sh
 node --test tests/cli.test.mjs

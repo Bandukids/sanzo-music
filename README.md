@@ -15,18 +15,17 @@ Sounds / Woosh 和模型训练目前暂未开放。Studio 的 Cover、Speech 和
 
 ## 命令行 CLI
 
-网站功能也可通过 `sanzo` 命令使用，支持自托管账号登录、托管站点 Cookie、歌曲与 ABC 生成、语音设计与克隆、Studio、任务等待与下载、素材与回收站、工作区、专辑、封面、发布和管理员诊断。CLI 无第三方运行时依赖，需要 Node.js 24 或更高版本。
+`sanzo` 是 [sanzomusic.com](https://sanzomusic.com) 的专用命令行客户端，安装后直接连接网站，使用同一套账号、作品和素材，无需配置网址、运行本地服务器或填写 AI 服务密钥。支持歌曲与 ABC 生成、语音设计与克隆、Studio、任务等待与下载、素材与回收站、工作区、专辑、封面、发布和管理员诊断。CLI 无第三方运行时依赖，需要 Node.js 24 或更高版本。
 
 ```sh
-# 从 GitHub 安装固定版本
-npm install -g 'git+https://github.com/Bandukids/sanzo-music.git#sanzo-cli-v0.1.0'
-sanzo config set-url http://127.0.0.1:4173
+# 安装后直接登录 sanzomusic.com
+npm install -g https://github.com/Bandukids/sanzo-music/releases/download/sanzo-cli-v0.2.0/sanzo-music-cli-0.2.0.tgz
 sanzo auth login --email you@example.com
 sanzo songs create --styles 'warm piano pop' --lyrics @lyrics.txt --wait
 sanzo --help
 ```
 
-已有源码时可运行 `npm run cli -- --help`，或 `npm install -g ./cli`。也可安装 [GitHub Release](https://github.com/Bandukids/sanzo-music/releases/tag/sanzo-cli-v0.1.0) 中的独立 `.tgz`。完整命令、自动化用法及功能范围见 [CLI 文档](cli/README.md)。
+已有源码时可运行 `npm run cli -- --help`，或 `npm install -g ./cli`。也可安装 [GitHub Release](https://github.com/Bandukids/sanzo-music/releases/tag/sanzo-cli-v0.2.0) 中的独立 `.tgz`。完整命令、自动化用法及功能范围见 [CLI 文档](cli/README.md)。
 
 ## 本地运行
 

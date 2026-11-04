@@ -1,7 +1,8 @@
 {
   "name": "@sanzo/music-cli",
-  "version": "0.1.0",
-  "description": "Command-line client for SANZO AI Music",
+  "version": "0.2.0",
+  "description": "Official command-line client for sanzomusic.com",
+  "homepage": "https://sanzomusic.com",
   "type": "module",
   "bin": { "sanzo": "bin/sanzo.mjs" },
   "files": ["bin/", "lib/", "README.md"],

@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {CliError, required, choice, number, identifier} from './errors.mjs';
-import {origin, validateCookie, writeConfig} from './config.mjs';
+import {validateCookie, writeConfig} from './config.mjs';
 import {stdinText, secret, textInput, jsonInput, saveFile} from './io.mjs';
 import {waitFor} from './client.mjs';
 
@@ -168,49 +168,44 @@ function yes(ctx) { if (!ctx.options.yes) throw new CliError('永久删除需要
 export function createCommands() {
   const commands = [];
   const add = (path, usage, description, options, handler) => commands.push({path, usage, description, options, handler});
-  add('config show', '', '查看站点和配置路径（不输出会话）', {}, async c => ({url: c.url, config: c.configPath, authenticated: !!c.client.cookie}));
-  add('config set-url', '<url>', '设置默认站点地址', {}, async c => { c.config.url = origin(c.args[0]); await writeConfig(c.configPath, c.config); return {url: c.config.url}; });
-  add('auth login', '--email <email>', '使用自托管账号登录', {email: string('登录邮箱'), 'password-stdin': boolean('从标准输入读取密码')}, async c => {
+  add('auth login', '--email <email>', '登录 sanzomusic.com 账号', {email: string('网站账号邮箱'), 'password-stdin': boolean('从标准输入读取密码')}, async c => {
     const email = required(c.options.email, '--email');
     const password = await secret(c, c.options['password-stdin']);
     const response = await c.client.request('/api/auth/login', {method: 'POST', data: {email, password}, authenticated: false, raw: true});
     const cookie = /(?:^|,\s*)sanzo_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(response.headers.get('set-cookie') || '')?.[1];
     if (!cookie) throw new CliError('登录成功但未收到会话 Cookie。', {code: 'SESSION', exitCode: 3});
-    c.config.sessions ??= {}; c.config.sessions[c.url] = {cookie: 'sanzo_session=' + cookie};
-    c.config.url = c.url; await writeConfig(c.configPath, c.config);
+    await writeConfig(c.configPath, {cookie: 'sanzo_session=' + cookie});
     return {loggedIn: true, url: c.url, email};
   });
   add('auth accept', '--invite <url>', '接受一次性邀请并设置密码', {invite: string('完整邀请链接或邀请 token'), 'password-stdin': boolean('从标准输入读取密码')}, async c => {
     let token = required(c.options.invite, '--invite');
     if (/^https?:/.test(token)) {
       const invite = new URL(token);
-      if (invite.origin !== c.url) throw new CliError('邀请链接与当前站点不一致；请先设置 --url。');
+      if (invite.origin !== c.url) throw new CliError('请使用 sanzomusic.com 的邀请链接。');
       token = new URLSearchParams(invite.hash.slice(1)).get('invite');
     }
     if (!/^[A-Za-z0-9_-]{43}$/.test(token || '')) throw new CliError('邀请格式无效。');
     return c.client.request('/api/auth/accept', {method: 'POST', data: {token, password: await secret(c, c.options['password-stdin'])}, authenticated: false});
   });
-  add('auth import-cookie', '--cookie-stdin', '导入当前站点的浏览器 Cookie（支持托管站点）', {'cookie-stdin': boolean('从标准输入读取 Cookie')}, async c => {
+  add('auth import-cookie', '--cookie-stdin', '导入 sanzomusic.com 浏览器登录会话', {'cookie-stdin': boolean('从标准输入读取 Cookie')}, async c => {
     if (!c.options['cookie-stdin']) throw new CliError('请使用 --cookie-stdin 从标准输入传入 Cookie。');
     const cookie = validateCookie((await stdinText(c)).replace(/\r?\n$/, ''));
     const previous = c.client.cookie; c.client.cookie = cookie;
     let account;
     try { account = await c.client.request('/api/account'); } catch (error) { c.client.cookie = previous; throw error; }
-    c.config.sessions ??= {}; c.config.sessions[c.url] = {cookie}; c.config.url = c.url;
-    await writeConfig(c.configPath, c.config);
+    await writeConfig(c.configPath, {cookie});
     return {loggedIn: true, url: c.url, profile: account.profile};
   });
   add('auth status', '', '查看当前账号与容量', {}, c => c.client.request('/api/account'));
-  add('auth logout', '', '退出自托管会话并清除本地会话', {}, async c => {
+  add('auth logout', '', '退出网站账号并清除本地登录会话', {}, async c => {
     let serverSessionRevoked = false;
     try { await c.client.request('/api/auth/logout', {method: 'POST', data: {}}); serverSessionRevoked = true; }
-    catch (error) { if (![401,404,405].includes(error.status)) throw error; }
-    if (c.config.sessions) delete c.config.sessions[c.url];
-    await writeConfig(c.configPath, c.config);
+    catch (error) { if (error.status !== 401) throw error; }
+    await writeConfig(c.configPath, {});
     return {loggedOut: true, serverSessionRevoked};
   });
-  add('health', '', '检查自托管服务健康状态', {}, c => c.client.request('/healthz', {authenticated: false}));
-  add('account show', '', '查看账号、容量与部署类型', {}, c => c.client.request('/api/account'));
+  add('health', '', '检查 sanzomusic.com 服务状态', {}, c => c.client.request('/healthz', {authenticated: false}));
+  add('account show', '', '查看网站账号和容量', {}, c => c.client.request('/api/account'));
   add('account rename', '<name>', '修改账号昵称', {}, c => c.client.request('/api/account', {method: 'PUT', data: {name: c.args[0]}}));
   add('models', '', '列出已接入的模型', {}, async () => ({models, unavailable: ['Sounds / Woosh','模型训练']}));
 
@@ -416,7 +411,7 @@ export function createCommands() {
     const result = await c.client.request('/api/admin/operations/' + section + '?' + query);
     return c.options.output ? saveFile(c.options.output, JSON.stringify(result, null, 2) + '\n', {force: c.options.force}) : result;
   });
-  add('api', '<method> <path>', '访问当前站点的其他 API', {data: string('JSON 或 @文件 或 -'), yes: boolean('确认 DELETE 请求'), ...outputOptions}, async c => {
+  add('api', '<method> <path>', '访问 sanzomusic.com 的其他 API', {data: string('JSON 或 @文件 或 -'), yes: boolean('确认 DELETE 请求'), ...outputOptions}, async c => {
     const method = choice(c.args[0].toUpperCase(), ['GET','POST','PUT','PATCH','DELETE','HEAD'], 'method');
     if (!c.args[1].startsWith('/api/')) throw new CliError('API 路径必须以 /api/ 开头。');
     if (method === 'DELETE') yes(c);

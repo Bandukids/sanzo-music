@@ -10,7 +10,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {run} from '../cli/lib/main.mjs';
 import {Client, waitFor} from '../cli/lib/client.mjs';
-import {origin, writeConfig} from '../cli/lib/config.mjs';
+import {SITE_ORIGIN, configPath, writeConfig} from '../cli/lib/config.mjs';
 import {createCommands} from '../cli/lib/commands.mjs';
 import {saveFile} from '../cli/lib/io.mjs';
 import {initializeMedia} from '../server/file-bucket.mjs';
@@ -33,8 +33,8 @@ async function temporary(t, {cleanup = true} = {}) {
 
 async function invoke(root, args, {input = '', env = {}, ...options} = {}) {
   let out = '', err = '';
-  const code = await run(['--config', join(root, 'config.json'), '--json', ...args], {
-    env, stdin: Readable.from([input]), stdout: {write: s => { out += s; }}, stderr: {write: s => { err += s; }}, ...options
+  const code = await run(['--json', ...args], {
+    env: {XDG_CONFIG_HOME: root, ...env}, stdin: Readable.from([input]), stdout: {write: s => { out += s; }}, stderr: {write: s => { err += s; }}, ...options
   });
   return {code, out, err, data: out && !args.includes('--help') ? JSON.parse(out) : undefined, error: code ? JSON.parse(err).error : undefined};
 }
@@ -43,43 +43,51 @@ test('standalone executable, command discovery and parameter errors', async t =>
   const root = await temporary(t);
   const result = await execute(process.execPath, ['cli/bin/sanzo.mjs', '--help'], {cwd: resolve('.')});
   assert.match(result.stdout, /songs create/);
+  assert.match(result.stdout, /https:\/\/sanzomusic\.com/);
+  assert.doesNotMatch(result.stdout, /--url|--config|config set-url|127\.0\.0\.1/);
   for (const command of createCommands()) {
     const help = await invoke(root, [...command.path.split(' '), '--help']);
     assert.equal(help.code, 0, command.path); assert.match(help.out, /选项/);
   }
-  for (const args of [['wat'], ['assets','download'], ['health','extra'], ['songs','create','--emtion','bad'], ['health','--lyrics','text'], ['api','DELETE','/api/assets/id']]) {
+  for (const args of [['wat'], ['assets','download'], ['health','extra'], ['songs','create','--emtion','bad'], ['health','--lyrics','text'], ['api','DELETE','/api/assets/id'], ['config','set-url','https://other.test'], ['config','show'], ['--url','https://other.test','account','show'], ['--config','other.json','health']]) {
     const result = await invoke(root, args, {fetchImpl: () => { throw Error('must not fetch'); }});
     assert.equal(result.code, 2, args.join(' ')); assert.equal(result.out, '');
   }
 });
 
-test('origin validation, config permissions and origin-isolated cookies', async t => {
-  const root = await temporary(t), path = join(root, 'config.json');
-  for (const value of ['file:///tmp', 'https://user:password@example.com', 'https://example.com/api', 'https://example.com/?secret=yes', 'https://example.com/#x']) assert.throws(() => origin(value));
-  await writeConfig(path, {url: 'https://one.test', sessions: {'https://one.test': {cookie: cookieValue}}});
-  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
+test('fixed website needs no configuration, ignores legacy URLs and only reuses its own session', async t => {
+  const root = await temporary(t), path = configPath({XDG_CONFIG_HOME: root});
   const requests = [];
   const fetchImpl = async (url, init) => { requests.push({url: String(url), cookie: init.headers.get('Cookie')}); return json({ok: true}); };
   assert.equal((await invoke(root, ['account','show'], {fetchImpl})).code, 0);
-  assert.equal((await invoke(root, ['--url','https://two.test','account','show'], {fetchImpl})).code, 0);
-  assert.equal(requests[0].cookie, cookieValue); assert.equal(requests[1].cookie, null);
-  assert.equal((await invoke(root, ['config','show'])).out.includes(cookieValue), false);
-  const config = await invoke(root, ['--url','https://flag.test','config','show'], {env: {SANZO_URL: 'https://env.test'}});
-  assert.equal(config.data.url, 'https://flag.test');
+  assert.equal(requests[0].url, SITE_ORIGIN + '/api/account'); assert.equal(requests[0].cookie, null);
+  await mkdir(join(root, 'sanzo'), {recursive: true});
+  await writeFile(path, JSON.stringify({url: 'http://127.0.0.1:4173', sessions: {[SITE_ORIGIN]: {cookie: cookieValue}, 'https://other.test': {cookie: 'wrong=site'}}}));
+  assert.equal((await invoke(root, ['account','show'], {env: {SANZO_URL: 'https://other.test', SANZO_CONFIG: '/not-used.json'}, fetchImpl})).code, 0);
+  assert.equal(requests[1].url, SITE_ORIGIN + '/api/account'); assert.equal(requests[1].cookie, cookieValue);
+  await writeConfig(path, {cookie: cookieValue, url: 'https://other.test', sessions: {'https://other.test': {cookie: 'wrong=site'}}});
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {cookie: cookieValue});
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
+  await writeFile(path, JSON.stringify({url: 'https://other.test', sessions: {'https://other.test': {cookie: 'wrong=site'}}}));
+  assert.equal((await invoke(root, ['account','show'], {fetchImpl})).code, 0);
+  assert.equal(requests.at(-1).cookie, null);
   await writeFile(path, '{broken');
-  assert.equal((await invoke(root, ['health'])).error.code, 'CONFIG');
+  assert.equal((await invoke(root, ['account','show'])).error.code, 'SESSION');
+  const login = await invoke(root, ['auth','login','--email','person@example.test','--password-stdin'], {input: 'test password', fetchImpl: async () => json({ok: true}, 200, {'Set-Cookie': cookieValue + '; Path=/; HttpOnly'})});
+  assert.equal(login.code, 0); assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {cookie: cookieValue});
 });
 
 test('login stores only returned session; password stdin preserves spaces and is not echoed', async t => {
   const root = await temporary(t), password = '  password with spaces  ';
   let seen;
   const result = await invoke(root, ['auth','login','--email','person@example.test','--password-stdin'], {input: password + '\n', fetchImpl: async (url, init) => {
-    seen = JSON.parse(init.body); assert.equal(init.headers.get('Origin'), 'http://127.0.0.1:4173');
+    seen = JSON.parse(init.body); assert.equal(init.headers.get('Origin'), SITE_ORIGIN);
+    assert.equal(new URL(url).origin, SITE_ORIGIN);
     return json({ok: true}, 200, {'Set-Cookie': cookieValue + '; Path=/; HttpOnly; SameSite=Strict'});
   }});
   assert.equal(result.code, 0); assert.equal(seen.password, password);
   assert.ok(!result.out.includes(password)); assert.ok(!result.err.includes(password));
-  const config = await readFile(join(root, 'config.json'), 'utf8');
+  const config = await readFile(configPath({XDG_CONFIG_HOME: root}), 'utf8');
   assert.ok(!config.includes(password)); assert.ok(config.includes(cookieValue));
 });
 
@@ -87,19 +95,19 @@ test('Cookie import verifies account first, rejects header injection and does no
   const root = await temporary(t);
   const failed = await invoke(root, ['auth','import-cookie','--cookie-stdin'], {input: cookieValue, fetchImpl: async () => json({error: {message: '登录失效。'}}, 401)});
   assert.equal(failed.code, 3);
-  await assert.rejects(readFile(join(root, 'config.json')), {code: 'ENOENT'});
+  await assert.rejects(readFile(configPath({XDG_CONFIG_HOME: root})), {code: 'ENOENT'});
   const injection = await invoke(root, ['auth','import-cookie','--cookie-stdin'], {input: 'a=b\r\nHost: evil.test', fetchImpl: () => { throw Error('must not fetch'); }});
   assert.equal(injection.code, 2);
-  const ok = await invoke(root, ['--url','https://hosted.test','auth','import-cookie','--cookie-stdin'], {input: 'platform_session=test\n', fetchImpl: async (url, init) => {
-    assert.equal(init.headers.get('Cookie'), 'platform_session=test'); return json({profile: {name: 'Tester'}});
+  const ok = await invoke(root, ['auth','import-cookie','--cookie-stdin'], {input: cookieValue + '\n', fetchImpl: async (url, init) => {
+    assert.equal(new URL(url).origin, SITE_ORIGIN); assert.equal(init.headers.get('Cookie'), cookieValue); return json({profile: {name: 'Tester'}});
   }});
-  assert.equal(ok.code, 0); assert.ok(!ok.out.includes('platform_session'));
+  assert.equal(ok.code, 0); assert.ok(!ok.out.includes(cookieValue));
 });
 
 test('transport rejects foreign origins, redirects and path escapes without forwarding cookies', async () => {
   let calls = 0;
   const client = new Client({url: 'https://sanzo.test', cookie: cookieValue, fetchImpl: async (url, init) => {
-    calls++; assert.equal(init.redirect, 'manual'); return new Response(null, {status: 302, headers: {Location: 'https://foreign.test'}});
+    calls++; assert.equal(new URL(url).origin, SITE_ORIGIN); assert.equal(init.redirect, 'manual'); return new Response(null, {status: 302, headers: {Location: 'https://foreign.test'}});
   }});
   for (const path of ['https://evil.test/api/x','//evil.test/api/x','/api/../../outside','/api/..\\outside']) await assert.rejects(client.request(path), /只允许/);
   assert.equal(calls, 0);
@@ -245,8 +253,14 @@ test('real HTTP server: invitation, login, quota, uploads, state, speech job, al
     throw Error('Unexpected external request: ' + url);
   }});
   app.on('request', requestApp.listeners('request')[0]);
-  await writeConfig(join(root, 'config.json'), {url});
-  const fetchImpl = fetch;
+  // The CLI still targets the real fixed origin; only the test transport redirects
+  // to an ephemeral server and translates Origin for its normal CSRF checks.
+  const fetchImpl = (target, init) => {
+    assert.equal(new URL(target).origin, SITE_ORIGIN);
+    const headers = new Headers(init.headers);
+    if (headers.has('Origin')) { assert.equal(headers.get('Origin'), SITE_ORIGIN); headers.set('Origin', url); }
+    return fetch(url + new URL(target).pathname + new URL(target).search, {...init, headers});
+  };
   const cli = async (args, extra) => {
     const result = await invoke(root, args, {fetchImpl, ...extra});
     assert.equal(result.code, 0, args.join(' ') + ': ' + result.err);
