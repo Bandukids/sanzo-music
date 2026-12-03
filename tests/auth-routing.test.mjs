@@ -17,6 +17,9 @@ test('guest creation preserves the draft and asks for login while signed-in user
  let requests=0,saved=0,events=0;window.addEventListener('sanzo-before-sign-in',()=>events++);
  globalThis.fetch=async()=>{requests++;return new Response(JSON.stringify({error:{message:'请先登录。'}}),{status:401});};clearAuthSession();
  assert.equal(await currentUser(),null);assert.equal(await requireSignIn({beforeRedirect:()=>saved++}),false);assert.equal(requests,1);assert.equal(saved,1);assert.equal(events,1);assert.deepEqual(navigations,['/login/?next=%2Fcreate%2F%23create']);
+ assert.equal(await requireSignIn({beforeRedirect:()=>false}),false);assert.equal(events,1);
+ window.addEventListener('sanzo-before-sign-in',event=>event.preventDefault(),{once:true});
+ assert.equal(await requireSignIn(),false);assert.equal(events,2);assert.equal(navigations.length,1);
  globalThis.fetch=async()=>new Response(JSON.stringify({user:{id:'test-user'}}));clearAuthSession();assert.equal(await requireSignIn(),true);assert.equal(navigations.length,1);
 });
 test('all twelve curated songs use published YUE2 audio and preserve existing covers',()=>{

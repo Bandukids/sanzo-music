@@ -11,7 +11,7 @@ import {selfHostedStorage} from '../server/self-hosted-storage.mjs';
 import {createInvite} from '../server/auth.mjs';
 import {createOperations,handleOperations} from '../server/operations.mjs';
 import {createApp} from '../server/http-app.mjs';
-import {startTaskSync} from '../server/task-sync.mjs';
+import {startTaskSync,syncPending} from '../server/task-sync.mjs';
 import {renderTasks,renderEvents,date} from '../dist/admin-view.js';
 import {backupStorage,restoreStorage} from '../server/backup.mjs';
 import {backupStatePayload} from '../server/backup-state.mjs';
@@ -110,6 +110,18 @@ test('the host backup bridge exposes only selected metadata and detects a stale 
  assert.equal(payload.schedule.target,'snapshot-one');assert.equal(payload.latest.target,'snapshot-two');assert.ok(!JSON.stringify(payload).includes('never-copy'));assert.ok(!JSON.stringify(payload).includes('/host/private'));assert.ok(!JSON.stringify(payload).includes('privateConfig'));
  await env.DB.prepare("INSERT INTO auth_settings(name,value) VALUES('ops_backup_status',?)").bind(JSON.stringify(payload)).run();let status=await env.OPS.backupStatus();assert.equal(status.status,'ok');assert.equal(status.files,12);assert.equal(status.latestBackup.files,14);
  payload.publishedAt=new Date(Date.now()-36*60000).toISOString();await env.DB.prepare("UPDATE auth_settings SET value=? WHERE name='ops_backup_status'").bind(JSON.stringify(payload)).run();status=await env.OPS.backupStatus();assert.equal(status.status,'warn');assert.match(status.message,/35 分钟/);
+});
+
+test('idle sync checks storage without loading historical tasks',async t=>{
+ const {env,admin}=await fixture(t);
+ await generation(env,admin.id,{status:'succeeded'});
+ const check=t.mock.method(env.BUCKET,'check');
+ const snapshot=t.mock.method(env.OPS,'taskSnapshot');
+ const observe=t.mock.method(env.OPS,'observeTasks');
+ assert.equal(await syncPending(env),0);
+ assert.equal(check.mock.callCount(),1);
+ assert.equal(snapshot.mock.callCount(),0);
+ assert.equal(observe.mock.callCount(),0);
 });
 
 test('background synchronization records an outage and recovery instead of silently swallowing it',async t=>{

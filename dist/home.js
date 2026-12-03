@@ -122,7 +122,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => {
 
 const promptField = document.querySelector('#song-prompt');
 try{const pending=sessionStorage.getItem('sanzo-pending-prompt');if(pending&&!promptField.value)promptField.value=pending.slice(0,500);}catch{}
-window.addEventListener('sanzo-before-sign-in',()=>stageCreativeContent());
+window.addEventListener('sanzo-before-sign-in',event=>{if(!stageCreativeContent())event.preventDefault();});
 const promptComposer = document.querySelector('#home-create-form');
 const composerPointer = matchMedia('(min-width: 701px) and (hover: hover) and (pointer: fine)');
 let composerLightFrame = 0;
@@ -260,7 +260,7 @@ document.querySelector('#home-polish').addEventListener('click',async event=>{
   const original=promptField.value;
   if(!original.trim()){promptField.focus({preventScroll:true});homeAIMessage('先描述一下你想听见的歌曲。','error');return;}
   try {
-    if(!await requireSignIn({returnTo:'/',beforeRedirect:stageCreativeContent}))return;
+    if(!await requireSignIn({returnTo:'/'}))return;
     await withAIButton(event.currentTarget,'润色中…',async()=>{
       homeAIMessage('AI 正在为你的灵感写出分段歌词与曲风…');
       const result=await requestAssistant({action:'brief',kind:'songs',text:original});
@@ -280,7 +280,7 @@ document.querySelector('#home-create-form').addEventListener('submit', async eve
     return;
   }
   const original=promptField.value;
-  try{if(!await requireSignIn({returnTo:'/create/',beforeRedirect:stageCreativeContent}))return;}catch(error){homeAIMessage(error.message,'error');return;}
+  try{if(!await requireSignIn({returnTo:'/create/'}))return;}catch(error){homeAIMessage(error.message,'error');return;}
   if (preparedBrief && original === preparedPrompt) {
     if (stageCreativeContent()) location.assign('/create/');
     return;
