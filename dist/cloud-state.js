@@ -9,20 +9,31 @@ export async function api(path,options={}) {
  if(!response.ok){if(response.status===401){clearAuthSession();if(mutation)await requireSignIn();}const error=Error(result.error?.message||'云端服务暂不可用。');error.status=response.status;error.code=result.error?.code;error.current=result.current;throw error;}
  return result;
 }
+const accountHeaders=s=>s.ownerId?{'X-Sanzo-Account':encodeURIComponent(s.ownerId)}:{};
+export function cloudDocument(namespace) {
+ const s=sessions.get(namespace);
+ return s?.ready?{ownerId:s.ownerId,revision:s.revision,form:s.base?.form}:null;
+}
 const copy=value=>JSON.parse(JSON.stringify(value));
-function status(namespace,value,message=''){window.dispatchEvent(new CustomEvent('sanzo-sync',{detail:{namespace,status:value,message}}));}
+function status(namespace,value,message='',operation){
+ const detail={namespace,status:value,message,operation};
+ sessions.get(namespace).status=detail;
+ window.dispatchEvent(new CustomEvent('sanzo-sync',{detail}));
+}
+export function cloudSyncStatuses(){return [...sessions.values()].map(s=>s.status).filter(Boolean);}
 export async function openCloudState(namespace,fallback={}) {
  if(sessions.has(namespace)){const existing=sessions.get(namespace);await existing.loading;return copy(existing.data);}
  const s={data:copy(fallback),base:null,revision:0,ready:false,dirty:false,timer:null,running:null,failed:null};sessions.set(namespace,s);
  s.loading=(async()=>{
-  try{const loaded=await api('/api/state/'+namespace);s.data=loaded.data??copy(fallback);s.base=copy(loaded.data);s.revision=loaded.revision;s.ready=true;status(namespace,'saved');}
-  catch(error){if(error.status===401){s.guest=true;status(namespace,'guest');}else{s.failed=error;status(namespace,'error',error.message);}}
+  try{const loaded=await api('/api/state/'+namespace);s.data=loaded.data??copy(fallback);s.base=copy(loaded.data);s.revision=loaded.revision;s.ownerId=loaded.ownerId;s.ready=true;status(namespace,'saved');}
+  catch(error){if(error.status===401){s.guest=true;status(namespace,'guest');}else{s.failed=error;status(namespace,'error',error.message,'read');}}
  })();
  await s.loading;
  return copy(s.data);
 }
 export const peekCloudState=namespace=>sessions.get(namespace)?.data;
 export const cloudStateReady=namespace=>sessions.get(namespace)?.ready===true;
+export const cloudStateGuest=namespace=>sessions.get(namespace)?.guest===true;
 export function saveCloudState(namespace,data) {
  const s=sessions.get(namespace);if(!s)return;
  const next=copy(data);if(JSON.stringify(next)===JSON.stringify(s.data))return;
@@ -35,12 +46,12 @@ export async function flushCloudState(namespace) {
  s.running=(async()=>{
   try{
    await s.loading;
-   if(!s.ready){const recovered=await api('/api/state/'+namespace);s.data=mergeState(s.base,s.data,recovered.data||{});s.base=copy(recovered.data);s.revision=recovered.revision;s.ready=true;window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));}
+   if(!s.ready){const recovered=await api('/api/state/'+namespace);s.data=mergeState(s.base,s.data,recovered.data||{});s.base=copy(recovered.data);s.revision=recovered.revision;s.ownerId=recovered.ownerId;s.ready=true;window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));}
    let attempts=0;
    while(s.dirty){
     const sent=copy(s.data);s.dirty=false;status(namespace,'saving');
     try{
-     const result=await api('/api/state/'+namespace,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:sent,revision:s.revision})});
+     const result=await api('/api/state/'+namespace,{method:'PUT',headers:{...accountHeaders(s),'Content-Type':'application/json'},body:JSON.stringify({data:sent,revision:s.revision})});
      s.base=sent;s.revision=result.revision;channel?.postMessage({namespace});attempts=0;
     }catch(error){
      s.dirty=true;
@@ -50,20 +61,42 @@ export async function flushCloudState(namespace) {
      }throw error;
     }
    }s.failed=null;status(namespace,'saved');
-  }catch(error){s.failed=error;status(namespace,'error',error.message);throw error;}
+  }catch(error){s.failed=error;status(namespace,'error',error.message,'save');throw error;}
   finally{s.running=null;}
  })();return s.running;
 }
-export async function refreshCloudState(namespace) {
- const s=sessions.get(namespace);if(!s?.ready||s.dirty||s.running||document.querySelector('dialog[open]')||document.activeElement?.matches('textarea,input:not([type=button]):not([type=checkbox]):not([type=range])'))return;
+export function retryCloudState(namespace){
+ const s=sessions.get(namespace);
+ if(s?.dirty||s?.running)return flushCloudState(namespace);
+ return refreshCloudState(namespace,{retry:true});
+}
+export async function refreshCloudState(namespace,{retry=false}={}) {
+ const s=sessions.get(namespace);
+ if(!s||s.guest||s.dirty||s.running)return;
+ if(!retry&&(!s.ready||document.querySelector('dialog[open]')||document.activeElement?.matches('textarea,input:not([type=button]):not([type=checkbox]):not([type=range])')))return;
  if(s.refreshing)return s.refreshing;
  const revision=s.revision;
  s.refreshing=(async()=>{
-  try{const latest=await api('/api/state/'+namespace);if(s.dirty||s.running||s.revision!==revision||latest.revision===s.revision)return;s.data=latest.data||{};s.base=copy(latest.data);s.revision=latest.revision;window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));}catch(error){status(namespace,'error',error.message);}
+  try{
+   const latest=await api('/api/state/'+namespace,{headers:accountHeaders(s)});
+   if(s.dirty||s.running||s.revision!==revision)return;
+   const changed=!s.ready||latest.revision!==revision;
+   if(!changed&&!s.failed)return;
+   if(changed){
+    s.data=latest.data??(s.ready?{}:s.data);s.base=copy(latest.data);s.revision=latest.revision;s.ownerId=latest.ownerId;s.ready=true;
+   }
+   s.failed=null;status(namespace,'saved');
+   if(changed)window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));
+  }catch(error){
+   if(s.dirty||s.running||s.revision!==revision)return;
+   if(!s.ready&&error.status===401){s.guest=true;s.failed=null;status(namespace,'guest');}
+   else{s.failed=error;status(namespace,'error',error.message,'read');}
+  }
   finally{s.refreshing=null;}
  })();return s.refreshing;
 }
 channel?.addEventListener('message',event=>refreshCloudState(event.data.namespace));
+window.addEventListener('online',()=>sessions.forEach((s,n)=>{if(s.failed)retryCloudState(n)?.catch(()=>{});}));
 window.addEventListener('focus',()=>sessions.forEach((_,namespace)=>refreshCloudState(namespace)));
 window.addEventListener('beforeunload',event=>{if([...sessions.values()].some(s=>s.dirty||s.running)){event.preventDefault();event.returnValue='';}});
 
@@ -81,4 +114,4 @@ document.addEventListener('click',async event=>{
  finally{navigating=false;}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sessions.forEach((_,n)=>flushCloudState(n).catch(()=>{}));});
-export function exportPending(){const result={};sessions.forEach((s,n)=>{if(s.dirty||s.failed)result[n]=s.data;});return result;}
+export function exportPending(){const result={};sessions.forEach((s,n)=>{if(s.dirty||s.running)result[n]=s.data;});return result;}

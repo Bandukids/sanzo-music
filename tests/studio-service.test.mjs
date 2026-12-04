@@ -10,6 +10,8 @@ const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {
 function service(fetcher,initial='{}'){
  const document=new EventTarget(),window=new EventTarget(),storage=new Map([['sanzo-studio-submissions',initial]]),timers=new Map();document.hidden=false;document.querySelector=()=>null;let serial=0;
  const context=vm.createContext({document,window,CustomEvent,AbortSignal,crypto:{randomUUID},fetch:fetcher,setTimeout:(callback,delay)=>{timers.set(++serial,{callback,delay});return serial;},clearTimeout:id=>timers.delete(id),sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)}});
+ // The mock scheduler never advances time between loading history and arming its timer.
+ vm.runInContext('Date.now = () => 0',context);
  vm.runInContext(bundle.outputFiles[0].text,context);const jobs=[],errors=[];
  return {api:context.studio.initStudioSeedVC({onJob:job=>jobs.push(job),onError:error=>errors.push(error)}),jobs,errors,timers,storage};
 }

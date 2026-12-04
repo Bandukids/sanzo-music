@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, readFile, writeFile, stat, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {Readable} from 'node:stream';
+import {PassThrough, Readable, Writable} from 'node:stream';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {execFile} from 'node:child_process';
@@ -75,6 +75,32 @@ test('fixed website needs no configuration, ignores legacy URLs and only reuses 
   assert.equal((await invoke(root, ['account','show'])).error.code, 'SESSION');
   const login = await invoke(root, ['auth','login','--email','person@example.test','--password-stdin'], {input: 'test password', fetchImpl: async () => json({ok: true}, 200, {'Set-Cookie': cookieValue + '; Path=/; HttpOnly'})});
   assert.equal(login.code, 0); assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {cookie: cookieValue});
+});
+
+test('sanzo login prompts for email and a hidden password without flags', async t => {
+  const root = await temporary(t);
+  const stdin = new PassThrough();
+  stdin.isTTY = true;
+  stdin.isRaw = false;
+  stdin.setRawMode = mode => { stdin.isRaw = mode; };
+  const password = 'interactive-test-password';
+  let transcript = '';
+  const stderr = new Writable({write(chunk, encoding, done) {
+    const prompt = chunk.toString();
+    transcript += prompt;
+    if (prompt.includes('账号邮箱')) setImmediate(() => stdin.write('player@example.test\n'));
+    if (prompt.includes('密码：')) setImmediate(() => stdin.write(password + '\r'));
+    done();
+  }});
+  const code = await run(['login'], {env: {XDG_CONFIG_HOME: root}, stdin, stderr, stdout: {write(){}},
+    fetchImpl: async (url, init) => {
+      assert.deepEqual(JSON.parse(init.body), {email: 'player@example.test', password});
+      return json({ok: true}, 200, {'Set-Cookie': cookieValue + '; HttpOnly'});
+    }});
+  assert.equal(code, 0);
+  assert.equal(stdin.isRaw, false);
+  assert.ok(!transcript.includes(password));
+  assert.deepEqual(JSON.parse(await readFile(configPath({XDG_CONFIG_HOME: root}), 'utf8')), {cookie: cookieValue});
 });
 
 test('login stores only returned session; password stdin preserves spaces and is not echoed', async t => {
@@ -266,9 +292,16 @@ test('real HTTP server: invitation, login, quota, uploads, state, speech job, al
     assert.equal(result.code, 0, args.join(' ') + ': ' + result.err);
     return result.data;
   };
-  const invite = await createInvite(env.DB, 'cli@example.test', {role: 'admin'}), password = 'test-only-long-password-2026';
+  const password = 'test-only-long-password-2026';
+  const signup = ['signup','--email','new@example.test','--password-stdin'];
+  assert.equal((await invoke(root, signup, {fetchImpl, input: password})).code, 2);
+  env.PUBLIC_REGISTRATION = 'true';
+  assert.equal((await cli(signup, {input: password})).loggedIn, true);
+  assert.equal((await cli(['account','show'])).profile.email, 'new@example.test');
+  const invite = await createInvite(env.DB, 'cli@example.test', {role: 'admin'});
   await cli(['auth','accept','--invite',invite.token,'--password-stdin'], {input: password});
-  await cli(['auth','login','--email','cli@example.test','--password-stdin'], {input: password});
+  assert.equal((await cli(['account','show'])).profile.email, 'cli@example.test');
+  await cli(['login','--email','cli@example.test','--password-stdin'], {input: password});
   assert.equal((await cli(['account','show'])).profile.email, 'cli@example.test');
   await cli(['account','rename','命令行音乐人']); assert.equal((await cli(['auth','status'])).profile.name, '命令行音乐人');
   assert.equal((await cli(['health'])).ok, true);
@@ -323,7 +356,8 @@ test('real HTTP server: invitation, login, quota, uploads, state, speech job, al
   await cli(['assets','trash','music-' + job.id]);
   await cli(['trash','empty','--yes']); assert.deepEqual((await cli(['trash','list'])).items, []);
   assert.deepEqual((await cli(['albums','list'])).albums[0].tracks, []);
-  const user = (await cli(['admin','users'])).users[0];
+  const user = (await cli(['admin','users'])).users.find(account => account.email === 'cli@example.test');
+  assert.ok(user);
   await cli(['admin','user-update',user.id,'--quota-bytes','2147483648']);
   assert.equal((await cli(['account','show'])).storage.limit, 2147483648);
   assert.ok((await cli(['admin','invite','friend@example.test'])).url.includes('#invite='));

@@ -43,7 +43,7 @@ test('retention only recognizes managed, complete snapshots from the intended NA
  await snapshot(root,'2026-10-16T00:00:00Z',{managed:false});
  await snapshot(root,'2026-10-15T00:00:00Z',{complete:false});
  await snapshot(root,'2026-10-14T00:00:00Z',{storage:'different-nas'});
- const target=await directory(t);await symlink(target,resolve(root,name('2026-10-13T00:00:00Z')));
+ const target=await directory(t);await symlink(target,resolve(root,name('2026-10-13T00:00:00Z')),process.platform==='win32'?'junction':'dir');
  assert.deepEqual((await managedBackups(root,'storage-one')).map(row=>row.name),[name('2026-10-17T00:00:00Z')]);
 });
 test('pruning preserves manual and incomplete backups; storage failure prevents any deletion',async t=>{

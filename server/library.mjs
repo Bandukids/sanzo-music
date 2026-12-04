@@ -52,7 +52,9 @@ export async function handleLibrary(request,env) {
   }
   const state=/^\/api\/state\/([a-z]+)$/.exec(url.pathname);
   if(state&&namespaces.has(state[1])){
-   if(method==='GET')return json(await store.document(user.id,state[1]));
+   const expected=request.headers.get('X-Sanzo-Account');
+   if(expected&&expected!==encodeURIComponent(user.id))return failure('登录账号已切换，请刷新后继续。',412,'ACCOUNT_CHANGED');
+   if(method==='GET')return json({...await store.document(user.id,state[1]),ownerId:user.id});
    if(method==='PUT'){
     const body=await readJSON(request);
     if(!Number.isSafeInteger(body.revision)||body.revision<0||!validData(state[1],body.data))return failure('保存内容格式不正确。');

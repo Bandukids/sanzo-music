@@ -2,21 +2,18 @@
 
 这是 [sanzomusic.com](https://sanzomusic.com) 的专用 CLI，安装后直接操作网站上的创作、语音、Studio、作品与素材、专辑、封面、公开发布和账号管理。网站地址已内置，只需登录网站账号即可使用，无需配置网址、运行本地服务器或填写 DeepSeek / RunningHub 密钥。
 
-需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.2.0`。
+需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.3.0`。
 
 ## 安装
 
 ```sh
-# 直接安装 GitHub Release
-npm install -g https://github.com/Bandukids/sanzo-music/releases/download/sanzo-cli-v0.2.0/sanzo-music-cli-0.2.0.tgz
+# 从已部署本版本的 SANZO 网站安装
+npm install -g https://sanzomusic.com/sanzo-cli.tgz
 
 # 或：克隆后安装独立 CLI
 git clone https://github.com/Bandukids/sanzo-music.git
 cd sanzo-music
 npm install -g ./cli
-
-# 或：安装 GitHub Release 附件
-npm install -g ./sanzo-music-cli-0.2.0.tgz
 
 sanzo --version
 sanzo --help
@@ -29,7 +26,7 @@ sanzo songs create --help
 
 ```sh
 # 使用 sanzomusic.com 的邮箱和密码，密码交互输入且不回显
-sanzo auth login --email you@example.com
+sanzo login
 sanzo auth status
 sanzo jobs list
 sanzo assets list
@@ -38,12 +35,15 @@ sanzo songs create --styles 'warm piano pop' --lyrics @lyrics.txt --wait
 # 自动化：从秘密文件或密码管理器通过 stdin 传入，避免命令行参数暴露密码
 sanzo auth login --email you@example.com --password-stdin < /secure/password.txt
 
-# 如需使用管理员发给你的邀请设置密码
+# 开放注册时，直接注册并登录
+sanzo signup
+
+# 如需使用管理员发给你的邀请设置密码并登录
 sanzo auth accept --invite 'https://sanzomusic.com/login/#invite=TOKEN'
 sanzo auth logout
 ```
 
-登录状态自动保存到 `~/.config/sanzo/config.json`（遵循 `XDG_CONFIG_HOME`），无需创建或编辑此文件。文件只存登录会话，权限为 `0600`；密码不落盘。会话过期时重新运行 `sanzo auth login`，`auth logout` 退出网站会话并清除本地副本。没有网站账号时先在 [网站登录页](https://sanzomusic.com/login/) 注册。
+登录状态自动保存到 `~/.config/sanzo/config.json`（遵循 `XDG_CONFIG_HOME`），无需创建或编辑此文件。文件只存登录会话，权限为 `0600`；密码不落盘。会话过期时重新运行 `sanzo auth login`，`auth logout` 退出网站会话并清除本地副本。也可以在 [网站登录页](https://sanzomusic.com/login/) 注册。
 
 也可导入 sanzomusic.com 的浏览器 Cookie，或为自动化临时提供 `SANZO_COOKIE`。导入值是该网站请求中的 Cookie 值，不含 `Cookie:` 前缀；导入前会验证账号。一般用户直接邮箱登录即可。
 

@@ -48,7 +48,7 @@ test('a failed ABC download can be retried without reloading the page',async()=>
 const cloudBundle=await build({entryPoints:[fileURLToPath(new URL('../dist/cloud-state.js',import.meta.url))],bundle:true,write:false,format:'iife',globalName:'cloud',plugins:[{name:'frontend-root',setup(b){b.onResolve({filter:/^\/state-merge\.js$/},()=>({path:fileURLToPath(new URL('../dist/state-merge.js',import.meta.url))}));}}]});
 function cloud(){
  const page=new EventTarget();page.hidden=false;page.querySelector=()=>null;
- const requests=[],context=vm.createContext({window:new EventTarget(),document:page,CustomEvent,setTimeout:()=>1,clearTimeout(){},fetch:path=>new Promise(resolve=>requests.push({path,resolve:result=>resolve({ok:true,json:async()=>result})}))});
+ const requests=[],context=vm.createContext({window:new EventTarget(),document:page,CustomEvent,setTimeout:()=>1,clearTimeout(){},fetch:(path,options)=>new Promise((resolve,reject)=>requests.push({path,options,reject,resolve:result=>resolve({ok:true,json:async()=>result})}))});
  vm.runInContext(cloudBundle.outputFiles[0].text,context);
  return {api:context.cloud,requests};
 }
@@ -68,10 +68,46 @@ test('background refresh shares a request and cannot overwrite edits made during
  assert.equal(c.api.peekCloudState('workspace').drafts[0].id,'local-edit');
 });
 
+test('retrying a failed first read restores the server state without a write',async()=>{
+ const {api,requests}=cloud(),opened=api.openCloudState('uploads',{items:[]});
+ requests[0].reject(Error('offline'));await opened;
+ assert.equal(api.cloudSyncStatuses()[0].operation,'read');
+ assert.deepEqual(Object.keys(api.exportPending()),[]);
+ const first=api.retryCloudState('uploads'),second=api.retryCloudState('uploads');
+ assert.equal(requests.length,2);assert.equal(requests[1].options.method??'GET','GET');
+ requests[1].resolve({revision:4,data:{items:[{id:'existing'}]}});await Promise.all([first,second]);
+ assert.equal(api.cloudStateReady('uploads'),true);assert.equal(api.peekCloudState('uploads').items[0].id,'existing');
+ assert.equal(api.cloudSyncStatuses()[0].status,'saved');assert.equal(requests.length,2);
+});
+
+test('refresh recovery clears the error even when the remote revision is unchanged',async()=>{
+ const {api,requests}=cloud(),opened=api.openCloudState('workspace');
+ requests[0].resolve({revision:2,data:{drafts:[]}});await opened;
+ const failed=api.refreshCloudState('workspace');requests[1].reject(Error('offline'));await failed;
+ assert.equal(api.cloudSyncStatuses()[0].status,'error');
+ const retry=api.retryCloudState('workspace');requests[2].resolve({revision:2,data:{drafts:[]}});await retry;
+ assert.equal(api.cloudSyncStatuses()[0].status,'saved');assert.deepEqual(Object.keys(api.exportPending()),[]);
+});
+
+test('a failed write remains exportable and retry resends the latest edit',async()=>{
+ const {api,requests}=cloud(),opened=api.openCloudState('workspace');
+ requests[0].resolve({revision:3,data:{title:'original'}});await opened;
+ api.saveCloudState('workspace',{title:'first edit'});
+ const failed=api.flushCloudState('workspace');await new Promise(resolve=>setImmediate(resolve));
+ requests[1].reject(Error('offline'));await assert.rejects(failed,/offline/);
+ assert.equal(api.cloudSyncStatuses()[0].operation,'save');assert.equal(api.exportPending().workspace.title,'first edit');
+ api.saveCloudState('workspace',{title:'latest edit'});const retry=api.retryCloudState('workspace');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests[2].options.method,'PUT');
+ assert.deepEqual(JSON.parse(requests[2].options.body),{data:{title:'latest edit'},revision:3});
+ requests[2].resolve({revision:4});await retry;
+ assert.equal(api.cloudSyncStatuses()[0].status,'saved');assert.deepEqual(Object.keys(api.exportPending()),[]);
+});
+
 test('checking a voice sample uses HEAD and never reads an audio body',async()=>{
  const source=await readFile(new URL('../dist/training-audio-store.js',import.meta.url),'utf8');
  const requests=[],context=vm.createContext({fetch:async(path,options)=>{requests.push({path,options});return{ok:true,blob(){throw Error('unexpected full download');}};}});
- vm.runInContext(source.replace(/^import .*\n/,'').replaceAll('export ', '')+'\nthis.check=checkAudio;',context);
+ vm.runInContext(source.replace(/^import .*\r?\n/,'').replaceAll('export ', '')+'\nthis.check=checkAudio;',context);
  assert.equal(await context.check('sample /?#'),true);
  assert.equal(requests[0].path,'/api/assets/sample%20%2F%3F%23');assert.equal(requests[0].options.method,'HEAD');
 });

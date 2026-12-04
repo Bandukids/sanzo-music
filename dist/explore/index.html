@@ -54,7 +54,7 @@
   <section id="creator-section" aria-labelledby="creator-title"><div class="section-heading"><div><span class="eyebrow">PEOPLE BEHIND THE SOUND</span><h2 id="creator-title">值得关注的创作者</h2></div><span class="secondary-text">遇见一种新的声音</span></div><div id="creator-grid" class="creator-grid"></div></section>
  </div>
  <section id="collection-view" hidden aria-labelledby="collection-title"><div class="section-heading"><div><span class="eyebrow">YOUR PERSONAL COLLECTION</span><h2 id="collection-title">我的收藏</h2></div><div class="heading-actions"><a class="text-button" href="/create/#library">在 Library 编辑专辑</a><button class="soft-button" id="back-discover">返回探索</button></div></div><div id="album-filters" class="album-filters"></div><div id="collection-songs" class="song-grid"></div><div id="collection-empty" class="empty-state glass" hidden><h3>让喜欢的声音留下来</h3><p>收藏歌曲，或把它加入自己的专辑。</p><button class="soft-button" data-discover>去发现音乐</button></div></section>
- <footer class="explore-footer"><span>SANZO · 为灵感而听</span><small>社区内容与热度为示例。演示音轨为合成纯音乐；评论、关注和收藏保存到你的账号。</small></footer>
+ <footer class="explore-footer"><span>SANZO · 为灵感而听</span><small>示例作品的热度仅供参考。登录后，评论、关注和收藏随账号同步。</small></footer>
 </main>
 <section class="player-dock glass listening-dock" id="player-dock" aria-label="底部音乐播放器"><div class="dock-leading"><div class="dock-identity"><button class="dock-track" data-open-player aria-label="展开专业播放器"><img id="dock-cover" src="/assets/liquid-glass.webp" alt="Afterglow 封面"><span><strong id="dock-title">Afterglow</strong><small id="dock-artist">NEON / 霓虹 · 演示音轨</small></span></button></div>
 <details class="player-lyrics" id="player-lyrics">
@@ -102,7 +102,7 @@
       <div class="player-pane" id="player-about" role="tabpanel" aria-labelledby="player-tab-about" hidden></div>
       <div class="player-pane" id="player-comments" role="tabpanel" aria-labelledby="player-tab-comments" hidden>
         <div id="comment-list" class="comment-list"></div>
-        <form id="comment-form" class="comment-form"><label for="comment-input">留下你的听后感</label><textarea id="comment-input" placeholder="这首歌，让你想起了什么？" rows="2" maxlength="500" required></textarea><div><small>仅保存在当前浏览器</small><button class="primary-button" type="submit">发表评论</button></div></form>
+        <form id="comment-form" class="comment-form"><label for="comment-input">留下你的听后感</label><textarea id="comment-input" placeholder="这首歌，让你想起了什么？" rows="2" maxlength="500" required></textarea><div><small id="comment-storage">评论仅自己可见，登录后随账号同步。</small><button class="primary-button" type="submit">发表评论</button></div></form>
       </div>
       <div class="player-pane" id="player-queue" role="tabpanel" aria-labelledby="player-tab-queue" hidden><div class="queue-heading"><span id="queue-count"></span><small>点击切换歌曲</small></div><div id="queue-list"></div></div>
     </div>
@@ -122,7 +122,7 @@
  <div id="album-empty" class="album-empty" hidden><svg aria-hidden="true"><use href="#i-album"/></svg><h3>第一张专辑，从这首歌开始。</h3><p>取一个名字，创建后会立即加入当前歌曲。</p></div>
  <div id="album-choices" class="album-choices"></div>
  <form class="new-album-form" id="new-album-form"><label for="new-album-name">快速新建专辑</label><div><input id="new-album-name" placeholder="例如：我的深夜电台" maxlength="60" required><button class="soft-button" type="submit"><svg aria-hidden="true"><use href="#i-plus"/></svg>创建并添加</button></div></form>
- <div class="dialog-footer"><small>保存在当前浏览器，与 Library 同步</small><button class="primary-button" id="save-collection">保存专辑选择</button></div>
+ <div class="dialog-footer"><small id="collection-storage">登录后可在创作空间查看已同步的专辑。</small><button class="primary-button" id="save-collection">保存专辑选择</button></div>
 </dialog>
 <div id="toast" class="toast glass" role="status" aria-live="polite"></div>
 </body></html>

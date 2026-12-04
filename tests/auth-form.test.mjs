@@ -14,17 +14,16 @@ async function page({open=true,search='?mode=register',hash=''}={}){
  for(let index=0;index<5;index++)await new Promise(resolve=>setImmediate(resolve));
  return {element:id=>elements.get('#'+id),tabs,requests,redirects,history};
 }
-test('the public signup form confirms passwords, submits only account fields and returns to the creation page',async()=>{
+test('the public signup form requires one password, submits only account fields and returns to the creation page',async()=>{
  const state=await page({search:'?mode=register&next=%2Fcreate%2F'});assert.equal(state.element('auth-form').hidden,false);assert.equal(state.element('name-label').hidden,false);assert.equal(state.element('password').minLength,12);
- state.element('email').value=' visitor@example.test ';state.element('name').value=' 展会用户 ';state.element('password').value='my-test-password';state.element('confirm-password').value='different';await state.element('auth-form').trigger('submit');assert.equal(state.requests.length,0);assert.match(state.element('feedback').textContent,/不一致/);
- state.element('confirm-password').value='my-test-password';await state.element('auth-form').trigger('submit');assert.deepEqual(state.requests,[{path:'/api/auth/register',body:{email:'visitor@example.test',password:'my-test-password',name:'展会用户'}}]);assert.deepEqual(state.redirects,['/create/']);
+ state.element('email').value=' visitor@example.test ';state.element('name').value=' 展会用户 ';state.element('password').value='my-test-password';assert.equal(state.element('password').autocomplete,'new-password');await state.element('auth-form').trigger('submit');assert.deepEqual(state.requests,[{path:'/api/auth/register',body:{email:'visitor@example.test',password:'my-test-password',name:'展会用户'}}]);assert.deepEqual(state.redirects,['/create/']);
 });
 test('closed signup explains invitations and login never requests a confirmation password',async()=>{
  const state=await page({open:false});assert.equal(state.element('auth-form').hidden,true);assert.equal(state.element('registration-help').hidden,false);
- await state.tabs[0].trigger('click');assert.equal(state.element('auth-form').hidden,false);assert.equal(state.element('confirm-password').required,false);assert.equal(state.element('name-label').hidden,true);
+ await state.tabs[0].trigger('click');assert.equal(state.element('auth-form').hidden,false);assert.equal(state.element('password').autocomplete,'current-password');assert.equal(state.element('name-label').hidden,true);
  state.element('email').value='member@example.test';state.element('password').value='password';await state.element('auth-form').trigger('submit');assert.equal(state.requests[0].path,'/api/auth/login');assert.deepEqual(state.redirects,['/']);
 });
 test('existing invitation links still set a password and strip the secret fragment from history',async()=>{
  const invite='i'.repeat(43),state=await page({hash:'#invite='+invite});assert.equal(state.element('auth-tabs').hidden,true);assert.equal(state.element('email').required,false);assert.equal(state.history.length,1);assert.equal(state.history[0][2],'/login/?mode=register');
- state.element('password').value='new-test-password';state.element('confirm-password').value='new-test-password';await state.element('auth-form').trigger('submit');assert.equal(state.requests[0].path,'/api/auth/accept');assert.equal(state.requests[0].body.token,invite);assert.equal(state.element('email').required,true);assert.equal(state.element('password').value,'');assert.match(state.element('feedback').textContent,/密码已设置/);assert.deepEqual(state.redirects,[]);
+ state.element('password').value='new-test-password';await state.element('auth-form').trigger('submit');assert.equal(state.requests[0].path,'/api/auth/accept');assert.equal(state.requests[0].body.token,invite);assert.deepEqual(state.redirects,['/']);
 });
