@@ -59,6 +59,10 @@
     <div class="composer-heading"><div><span class="micro-label" id="composer-eyebrow">MAKE SOMETHING YOURS</span><h1 id="composer-title">创作新音乐<span>。</span></h1></div><span class="heading-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
     <label class="music-model-row" id="music-model-row" for="model"><span>音乐模型</span><select id="model"><option value="ace-step">ACE-Step-V15-XL</option><option value="minimax-music">MiniMax-Music-3</option><option value="yue2">YUE2</option></select></label>
     <div class="mode-tabs" id="song-mode-tabs" role="tablist" aria-label="歌曲创作模式"><button id="mode-simple" role="tab" aria-selected="true" aria-controls="simple-input" data-mode="simple">Simple<span>灵感模式</span></button><button id="mode-custom" role="tab" aria-selected="false" aria-controls="song-advanced-options" data-mode="custom" tabindex="-1">Advanced<span>高级选项</span></button></div>
+    <details id="draft-recovery" class="glass" hidden><summary data-draft-summary>本机有未同步的创作草稿</summary>
+      <small></small><pre></pre><button class="outline-button" type="button" data-draft-action="restore">恢复到编辑器</button>
+      <button class="small-text-button" type="button" data-draft-action="discard">丢弃这份本机草稿</button>
+    </details>
     <form id="composer-form">
       <div class="composer-scroll">
         <section id="songs-fields" role="tabpanel" aria-labelledby="type-songs">

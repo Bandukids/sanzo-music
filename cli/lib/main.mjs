@@ -4,7 +4,7 @@ import {CliError} from './errors.mjs';
 import {SITE_ORIGIN, configPath, readConfig, validateCookie} from './config.mjs';
 import {createCommands} from './commands.mjs';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 const globalOptions = {
   help: {type: 'boolean', short: 'h', description: '显示帮助'},
   version: {type: 'boolean', short: 'v', description: '显示版本'},
@@ -13,7 +13,7 @@ const globalOptions = {
 };
 
 export function help(commands, command, prefix = '') {
-  let text = command ? `sanzo ${command.path} ${command.usage}\n${command.description}\n` : `SANZO Music CLI ${VERSION}\n网站：${SITE_ORIGIN}\n用法：sanzo <命令> [选项]\n安装后直接使用，首次登录：sanzo auth login --email 你的邮箱\n`;
+  let text = command ? `sanzo ${command.path} ${command.usage}\n${command.description}\n` : `SANZO Music CLI ${VERSION}\n网站：${SITE_ORIGIN}\n用法：sanzo <命令> [选项]\n安装后直接使用，首次登录：sanzo login；新用户：sanzo signup\n`;
   if (!command) {
     text += '\n命令：\n';
     for (const item of commands.filter(c => !prefix || c.path.startsWith(prefix + ' ') || c.path === prefix)) text += `  ${item.path.padEnd(23)} ${item.description}\n`;
@@ -52,7 +52,7 @@ export async function run(argv, {env = process.env, stdin = process.stdin, stdou
     const count = (positionalUsage.startsWith('--') ? [] : positionalUsage.match(/<[^>]+>/g) || []).length;
     if (args.length !== count) throw new CliError(`用法：sanzo ${command.path} ${command.usage}`);
     const path = configPath(env);
-    const replacingSession = ['auth login','auth import-cookie','auth accept'].includes(command.path);
+    const replacingSession = ['login','signup','auth login','auth import-cookie','auth accept'].includes(command.path);
     const config = replacingSession ? {} : await readConfig(path);
     const cookie = env.SANZO_COOKIE || config.cookie;
     const client = new Client({cookie: cookie ? validateCookie(cookie) : undefined, timeout: options.timeout, fetchImpl, signal});

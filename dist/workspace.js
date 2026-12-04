@@ -1,3 +1,5 @@
+import {albumPage, albumPager, trackPage} from './album-pages.js';
+import {initDraftRecovery} from './draft-recovery.js';
 import {initTrash} from '/creator-trash.js';
 import {WOOSH_AVAILABLE} from '/service-availability.js';
 import {creationTitle} from '/creation-title.js';
@@ -15,7 +17,7 @@ import { initWorkspaceMotion } from '/workspace-motion.js';
 import { communityTracks as seeds } from '/music-catalog.js';
 import { initPlayerLyrics } from '/player-visuals.js';
 import { requestAssistant, withAIButton, isAssistantBusy } from '/ai-assistant.js';
-import { api, openCloudState, saveCloudState, peekCloudState, flushCloudState, cloudStateGuest } from '/cloud-state.js';
+import { api, openCloudState, saveCloudState, peekCloudState, flushCloudState, cloudStateGuest, cloudDocument } from '/cloud-state.js';
 import { storeAudio } from '/training-audio-store.js';
 import { initCoverControls } from '/cover-controls.js';
 import { publishSong, unpublishSong, loadPublishedTracks } from '/published-music.js';
@@ -71,7 +73,12 @@ const state = {
  form: {...defaultForm(),...(stored.form && typeof stored.form==='object'?stored.form:{})}
 };
 let view='create', mode='simple', creationType='songs', speechReference='', speechSourceID='', referenceUploading=false, soundReference='', editingId=null, exploreFilter='all', exploreQuery='', draftFilter='all', workspaceFilter='all', albumView=null, albumEdit=null, pendingTrack=null, busy=false;
-function persist() { saveCloudState('workspace',state); }
+let fillingCloudForm=false;
+function persist() { if(!fillingCloudForm)saveCloudState('workspace',state); }
+function loadCloudForm(form) {
+ fillingCloudForm=true;
+ try{fillForm(form);}finally{fillingCloudForm=false;}
+}
 function toast(message) { $('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),3200); }
 function displayCreationTitle(work){return creationTitle(work,{voices:state.voiceLibrary||[],uploads:peekCloudState('uploads')?.items||[],training:peekCloudState('training')?.assets||[]});}
 function draftTrack(draft) {
@@ -199,7 +206,7 @@ function fillForm(form) {
  $('#sound-video-name').textContent=soundReference?'参考记录 · '+soundReference+'（生成前请重新选择文件）':'根据画面里的动作与环境，设计同步声音。';
  speechControls.fill(f);abcControls.fill(f);refreshMusicCapabilities();setMode(f.mode);setCreationType(f.type,true);updateFormStatus();
 }
-function updateFormStatus() { $('#description-count').textContent=`${$('#song-description').value.length} / 5000`;$('#speech-count').textContent=`${$('#speech-text').value.length} / 3000`;$('#sound-count').textContent=`${$('#sound-prompt').value.length} / 1000`;$('#abc-count').textContent=`${$('#abc-notation').value.length} / 50000`;$('#abc-lyrics-count').textContent=`${$('#abc-lyrics').value.length} / 5000`;$$('.advanced-content input[type=range]').forEach(r=>$(`output[for="${r.id}"]`).textContent=r.value+'%');$('output[for="speech-speed"]').textContent=Number($('#speech-speed').value).toFixed(1)+'×';state.form=readForm();persist(); }
+function updateFormStatus() { $('#description-count').textContent=`${$('#song-description').value.length} / 5000`;$('#speech-count').textContent=`${$('#speech-text').value.length} / 3000`;$('#sound-count').textContent=`${$('#sound-prompt').value.length} / 1000`;$('#abc-count').textContent=`${$('#abc-notation').value.length} / 50000`;$('#abc-lyrics-count').textContent=`${$('#abc-lyrics').value.length} / 5000`;$$('.advanced-content input[type=range]').forEach(r=>$(`output[for="${r.id}"]`).textContent=r.value+'%');$('output[for="speech-speed"]').textContent=Number($('#speech-speed').value).toFixed(1)+'×';const next=readForm();if(JSON.stringify(state.form)!==JSON.stringify(next)){state.form=next;persist();} }
 function startNew() { const type=creationType;editingId=null;fillForm({...defaultForm(),type,model:$('#model').value,speechModel:$('#speech-model').value,ttsModel:$('#tts-model').value,soundsModel:$('#sounds-model').value});$('#editing-label').textContent='新的灵感';renderDrafts();(type==='abc'?$('#abc-prompt'):type==='songs'?$('#song-description'):type==='speech'?$('#'+($('#speech-model').value==='design'?'design-text':$('#speech-model').value==='rvc'?'speech-file':'speech-text')):$('#sound-prompt')).focus({preventScroll:true}); }
 function loadDraft(id) { const d=state.drafts.find(d=>d.id===id);if(!d||d.trashed)return;if(['seedvc-speech','seedvc-song'].includes(d.form?.model)){flushCloudState('workspace').then(()=>{location.href='/studio/?edit='+encodeURIComponent(d.jobId);}).catch(error=>toast(error.message));return;}editingId=id;fillForm({...d.form,title:d.title,description:d.description,styles:d.styles,lyrics:d.lyrics,mode:d.mode||d.form?.mode});$('#editing-label').textContent='正在编辑 · '+d.title;navigate('create');if(innerWidth<=780)$('.composer-panel').scrollIntoView({behavior:'smooth'});toast('草稿已载入左侧创作面板。'); }
 function describeForm(form) { return form.type==='abc'?(form.abcPrompt.trim()||'ABC 乐谱 · '+(form.abcNotation.match(/^T:\s*(.+)$/m)?.[1]||'新的旋律')):form.type==='speech'?(form.speechModel==='design'?form.designText.trim():form.speechModel==='rvc'?'声音转换 · '+(form.speechReference||'待选择音频')+' · '+(form.conversionModel==='svc'?'SVC 参考音色 · '+(form.svcName||'待选择'):$('#rvc-voice').selectedOptions[0].text):form.speechText.trim()):form.type==='sounds'?(form.soundPrompt.trim()||'视频参考 · '+(form.soundReference||'待选择视频')):form.description.trim(); }
@@ -267,24 +274,33 @@ function renderLibrary() {
  if(albumView){renderAlbumDetail();return;}
  target.innerHTML=`<div class="view-heading"><div><span class="micro-label">YOUR SOUND, COLLECTED</span><h2>我的专辑</h2><p>让散落的旋律，成为一个完整的故事。</p></div><button class="outline-button" data-new-album>${icon('plus')}创建专辑</button></div>${pendingTrack?`<div class="pending-track"><span>将「${esc(findTrack(pendingTrack)?.title)}」加入哪张专辑？</span><button class="small-text-button" data-cancel-pending>取消</button></div>`:''}<div class="album-grid">${state.albums.map(a=>`<article class="album-card"><button class="album-open" data-open-album="${esc(a.id)}" aria-label="打开专辑 ${esc(a.title)}"><div class="album-art"><img decoding="async" src="${artworkURL(a.art)}" alt="${esc(a.title)} 专辑封面"><small>SANZO / ALBUM</small><span>${esc(a.title)}</span></div><h3>${esc(a.title)}</h3></button><p>${a.tracks.length} 首作品 · 私人专辑</p><div class="album-card-bottom"><span>${esc(a.updated||'本地保存')}</span><button data-edit-album="${esc(a.id)}">编辑专辑</button></div>${pendingTrack?`<button class="secondary-button album-add-button" data-add-to-album="${esc(a.id)}">${icon('plus')}加入这张专辑</button>`:''}</article>`).join('')}</div><div class="library-caption glass">${icon('library')}<span>${cloudStateGuest('workspace')?'访客可以在本页调整专辑，刷新后会清除。':'专辑随工作区同步到你的账号。'}</span></div>`;
 }
+const albumPages={detail:0,selected:0,choices:0};
+let albumQuery='';
 function renderAlbumDetail() {
  const a=state.albums.find(a=>a.id===albumView);if(!a){albumView=null;renderLibrary();return;}
- const songs=albumTracks(a.tracks);
- $('#library-content').innerHTML=`<button class="back-button" data-albums-back>${icon('arrow')}返回专辑</button><div class="album-detail-header"><div class="album-art"><img decoding="async" src="${artworkURL(a.art)}" alt="${esc(a.title)} 专辑封面"><span>${esc(a.title)}</span></div><div class="album-detail-info"><span class="micro-label">PRIVATE ALBUM / SANZO CREATOR</span><h2>${esc(a.title)}</h2><p>${esc(a.description||'一个新的音乐故事。')}</p><small>${songs.length} 首作品 · ${time(songs.reduce((n,t)=>n+t.duration,0))}</small></div></div><div class="album-detail-actions"><button class="primary-button" data-play-album="${esc(a.id)}" ${songs.length?'':'disabled'}>${icon('play')}播放专辑</button><button class="secondary-button" data-edit-album="${esc(a.id)}">${icon('create')}编辑专辑</button></div><div class="album-song-list">${songs.map((t,i)=>`<article class="album-song"><span>${String(i+1).padStart(2,'0')}</span><button data-play="${esc(t.id)}" aria-label="播放 ${esc(t.title)}">${icon(playing&&current.id===t.id?'pause':'play')}</button><img decoding="async" src="${artworkURL(t.art)}" alt=""><div class="album-song-title"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small></div><small>${time(t.duration)}</small>${menu(t)}</article>`).join('')}</div>${songs.length?'':'<div class="empty-state">编辑这张专辑，加入你的第一首作品。</div>'}`;
+ const songs=albumTracks(a.tracks),page=albumPage(songs,albumPages.detail);
+ albumPages.detail=page.page;
+ $('#library-content').innerHTML=`<button class="back-button" data-albums-back>${icon('arrow')}返回专辑</button><div class="album-detail-header"><div class="album-art"><img decoding="async" src="${artworkURL(a.art)}" alt="${esc(a.title)} 专辑封面"><span>${esc(a.title)}</span></div><div class="album-detail-info"><span class="micro-label">PRIVATE ALBUM / SANZO CREATOR</span><h2>${esc(a.title)}</h2><p>${esc(a.description||'一个新的音乐故事。')}</p><small>${songs.length} 首作品 · ${time(songs.reduce((n,t)=>n+t.duration,0))}</small></div></div><div class="album-detail-actions"><button class="primary-button" data-play-album="${esc(a.id)}" ${songs.length?'':'disabled'}>${icon('play')}播放专辑</button><button class="secondary-button" data-edit-album="${esc(a.id)}">${icon('create')}编辑专辑</button></div><div class="album-song-list">${page.items.map((t,i)=>`<article class="album-song"><span>${String(page.offset+i+1).padStart(2,'0')}</span><button data-play="${esc(t.id)}" aria-label="播放 ${esc(t.title)}">${icon(playing&&current.id===t.id?'pause':'play')}</button><img decoding="async" src="${artworkURL(t.art)}" alt=""><div class="album-song-title"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small></div><small>${time(t.duration)}</small>${menu(t)}</article>`).join('')}</div>${albumPager('detail',page,'专辑曲目')}${songs.length?'':'<div class="empty-state">编辑这张专辑，加入你的第一首作品。</div>'}`;
 }
-function startAlbumEdit(id=null) { const a=state.albums.find(a=>a.id===id);albumEdit=a?{...a,tracks:[...a.tracks]}:{id:null,title:'',description:'',art:'liquid-glass.png',tracks:pendingTrack?[pendingTrack]:[]};renderAlbumEditor(); }
+function startAlbumEdit(id=null) { albumPages.selected=albumPages.choices=0;albumQuery='';const a=state.albums.find(a=>a.id===id);albumEdit=a?{...a,tracks:[...a.tracks]}:{id:null,title:'',description:'',art:'liquid-glass.png',tracks:pendingTrack?[pendingTrack]:[]};renderAlbumEditor(); }
 function renderAlbumEditor() {
  const a=albumEdit;
- $('#library-content').innerHTML=`<div class="view-heading"><div><span class="micro-label">CURATE YOUR OWN STORY</span><h2>${a.id?'编辑专辑':'创建专辑'}</h2><p>为你的作品选择一个名字、一张封面和一种顺序。</p></div></div><form id="album-form" class="album-editor glass"><div class="album-editor-top"><div class="album-art"><img id="album-cover-preview" src="${artworkURL(a.art)}" alt="专辑封面预览"><span id="album-title-preview">${esc(a.title||'新的\n故事。')}</span></div><div><label for="album-title">专辑名称</label><input id="album-title" value="${esc(a.title)}" maxlength="60" required placeholder="比如：午夜来信"><label for="album-description">专辑介绍</label><textarea id="album-description" maxlength="500" placeholder="关于这张专辑，你想说些什么？">${esc(a.description)}</textarea></div></div><label>专辑封面</label><div class="cover-options" role="group" aria-label="选择专辑封面">${[['liquid-glass.png','液态玻璃'],['forest.jpg','午夜森林'],['coast.jpg','海岸日落'],['mountains.jpg','星空山峦']].map(([file,label])=>`<button type="button" class="cover-option" data-album-cover="${file}" aria-pressed="${a.art===file}">${label}</button>`).join('')}</div><div class="cover-edit-actions"><button type="button" class="outline-button" data-cover-redo data-cover-type="album" data-cover-target="${esc(a.id||'new')}">${icon('spark')}AI 重做封面</button><button type="button" class="outline-button" data-cover-upload data-cover-type="album" data-cover-target="${esc(a.id||'new')}">${icon('upload')}上传封面</button><small>生成繁忙时自动使用备用图片 · JPG / PNG / WebP，最多 8 MB</small></div><div class="album-editor-section-heading"><h3>作品顺序</h3><span>调整歌曲，让故事流动起来。</span></div><div id="selected-album-songs"></div><details class="add-song-picker" open><summary>选择要加入专辑的作品</summary><div id="album-song-choices"></div></details><div class="album-editor-actions"><button type="button" class="secondary-button" data-cancel-album>取消</button><button type="submit" class="primary-button">${icon('save')}保存专辑</button></div></form>`;
+ $('#library-content').innerHTML=`<div class="view-heading"><div><span class="micro-label">CURATE YOUR OWN STORY</span><h2>${a.id?'编辑专辑':'创建专辑'}</h2><p>为你的作品选择一个名字、一张封面和一种顺序。</p></div></div><form id="album-form" class="album-editor glass"><div class="album-editor-top"><div class="album-art"><img id="album-cover-preview" src="${artworkURL(a.art)}" alt="专辑封面预览"><span id="album-title-preview">${esc(a.title||'新的\n故事。')}</span></div><div><label for="album-title">专辑名称</label><input id="album-title" value="${esc(a.title)}" maxlength="60" required placeholder="比如：午夜来信"><label for="album-description">专辑介绍</label><textarea id="album-description" maxlength="500" placeholder="关于这张专辑，你想说些什么？">${esc(a.description)}</textarea></div></div><label>专辑封面</label><div class="cover-options" role="group" aria-label="选择专辑封面">${[['liquid-glass.png','液态玻璃'],['forest.jpg','午夜森林'],['coast.jpg','海岸日落'],['mountains.jpg','星空山峦']].map(([file,label])=>`<button type="button" class="cover-option" data-album-cover="${file}" aria-pressed="${a.art===file}">${label}</button>`).join('')}</div><div class="cover-edit-actions"><button type="button" class="outline-button" data-cover-redo data-cover-type="album" data-cover-target="${esc(a.id||'new')}">${icon('spark')}AI 重做封面</button><button type="button" class="outline-button" data-cover-upload data-cover-type="album" data-cover-target="${esc(a.id||'new')}">${icon('upload')}上传封面</button><small>生成繁忙时自动使用备用图片 · JPG / PNG / WebP，最多 8 MB</small></div><div class="album-editor-section-heading"><h3>作品顺序</h3><span>调整歌曲，让故事流动起来。</span></div><div id="selected-album-songs"></div><details class="add-song-picker" open><summary>选择要加入专辑的作品</summary><label for="album-search">搜索要加入的作品</label><input id="album-search" type="search" value="${esc(albumQuery)}" placeholder="作品名或作者"><div id="album-song-choices"></div></details><div class="album-editor-actions"><button type="button" class="secondary-button" data-cancel-album>取消</button><button type="submit" class="primary-button">${icon('save')}保存专辑</button></div></form>`;
  renderAlbumSongs();
+ $('#album-search').addEventListener('input',event=>{albumQuery=event.target.value;albumPages.choices=0;renderAlbumSongs();});
  $('#album-title').addEventListener('input',e=>{a.title=e.target.value;$('#album-title-preview').textContent=a.title||'新的故事。';});
  $('#album-description').addEventListener('input',e=>a.description=e.target.value);
  $('#album-form').addEventListener('submit',e=>{e.preventDefault();if(!a.title.trim()){toast('给这张专辑取一个名字。');return;}a.title=a.title.trim();a.id=a.id||'album-'+crypto.randomUUID();a.updated='刚刚编辑';const old=state.albums.findIndex(item=>item.id===a.id);if(old<0)state.albums.unshift({...a,tracks:[...a.tracks]});else state.albums[old]={...a,tracks:[...a.tracks]};persist();albumView=a.id;albumEdit=null;pendingTrack=null;renderLibrary();toast(cloudStateGuest('workspace')?'专辑已在本页更新，刷新后会清除。':'专辑已更新。');});
 }
 function renderAlbumSongs() {
  const a=albumEdit,tracks=allTracks(),byId=indexTracks(tracks),selected=new Set(a.tracks);
- $('#selected-album-songs').innerHTML=a.tracks.length?a.tracks.map((id,i)=>{const t=byId.get(id);return `<div class="selected-song"><span>${String(i+1).padStart(2,'0')}</span><strong>${esc(t?.title||'作品已不可用')}</strong><button type="button" class="reorder-button" data-move-song="${esc(id)}" data-direction="-1" aria-label="上移 ${esc(t?.title||'不可用作品')}" ${i===0?'disabled':''}>↑</button><button type="button" class="reorder-button" data-move-song="${esc(id)}" data-direction="1" aria-label="下移 ${esc(t?.title||'不可用作品')}" ${i===a.tracks.length-1?'disabled':''}>↓</button><button type="button" class="remove-song" data-remove-song="${esc(id)}" aria-label="移除 ${esc(t?.title||'不可用作品')}">${icon('close')}</button></div>`;}).join(''):'<p class="field-help">从下方选几首作品，开始整理这张专辑。</p>';
- $('#album-song-choices').innerHTML=tracks.filter(t=>!t.type||t.type==='songs').map(t=>`<label class="song-choice"><input type="checkbox" data-choose-song="${esc(t.id)}" ${selected.has(t.id)?'checked':''}><span>${esc(t.title)}</span><small>${esc(t.artist)}</small></label>`).join('');
+ const ordered=albumPage(a.tracks,albumPages.selected);
+ albumPages.selected=ordered.page;
+ $('#selected-album-songs').innerHTML=a.tracks.length?ordered.items.map((id,index)=>{const i=index+ordered.offset,t=byId.get(id);return `<div class="selected-song"><span>${String(i+1).padStart(2,'0')}</span><strong>${esc(t?.title||'作品已不可用')}</strong><button type="button" class="reorder-button" data-move-song="${esc(id)}" data-direction="-1" aria-label="上移 ${esc(t?.title||'不可用作品')}" ${i===0?'disabled':''}>↑</button><button type="button" class="reorder-button" data-move-song="${esc(id)}" data-direction="1" aria-label="下移 ${esc(t?.title||'不可用作品')}" ${i===a.tracks.length-1?'disabled':''}>↓</button><button type="button" class="remove-song" data-remove-song="${esc(id)}" aria-label="移除 ${esc(t?.title||'不可用作品')}">${icon('close')}</button></div>`;}).join('')+albumPager('selected',ordered,'作品顺序'):'<p class="field-help">从下方选几首作品，开始整理这张专辑。</p>';
+ const query=albumQuery.trim().toLowerCase();
+ const choices=albumPage(tracks.filter(t=>(!t.type||t.type==='songs')&&(!query||(t.title+' '+t.artist).toLowerCase().includes(query))),albumPages.choices);
+ albumPages.choices=choices.page;
+ $('#album-song-choices').innerHTML=choices.items.length?choices.items.map(t=>`<label class="song-choice"><input type="checkbox" data-choose-song="${esc(t.id)}" ${selected.has(t.id)?'checked':''}><span>${esc(t.title)}</span><small>${esc(t.artist)}</small></label>`).join('')+albumPager('choices',choices,'可选作品'):'<p role="status">没有匹配的作品。</p>';
 }
 
 const nativeAudio=new Audio();nativeAudio.preload='metadata';nativeAudio.volume=.55;
@@ -394,7 +410,7 @@ $('#sound-video').addEventListener('change',e=>{soundReference=e.target.files[0]
 $('#explore-search').addEventListener('input',e=>{exploreQuery=e.target.value;renderExplore();});
 $$('[data-filter]').forEach(b=>b.addEventListener('click',()=>{exploreFilter=b.dataset.filter;$$('[data-filter]').forEach(option=>option.classList.toggle('active',option===b));renderExplore();}));
 $('#new-idea').addEventListener('click',startNew);$('#composer-form').addEventListener('submit',e=>{e.preventDefault();generatePreview();});
-$('#composer-form').addEventListener('input',()=>{updateFormStatus();$('#editing-label').textContent=editingId?'编辑中 · 未保存修改':'灵感已保留在本地';});$('#composer-form').addEventListener('change',updateFormStatus);$('#instrumental').addEventListener('change',refreshInstrumental);
+$('#composer-form').addEventListener('input',()=>{updateFormStatus();draftRecovery.capture(state.form,editingId);$('#editing-label').textContent=editingId?'编辑中 · 未保存修改':'灵感已保留在本地';});$('#composer-form').addEventListener('change',updateFormStatus);$('#instrumental').addEventListener('change',refreshInstrumental);
 $('#abc-instrumental').addEventListener('change',refreshABCWritingOptions);
 let aiBriefSignature=null;
 let aiWritingRevision=0;
@@ -480,7 +496,14 @@ document.addEventListener('click',e=>{
  if(target.hasAttribute('data-edit-draft'))loadDraft(target.dataset.editDraft);
  if(target.hasAttribute('data-follow')){const active=target.getAttribute('aria-pressed')==='true';target.setAttribute('aria-pressed',String(!active));target.textContent=active?'关注':'已关注';toast(active?'已取消关注示例创作者。':'已关注示例创作者。');}
  if(target.hasAttribute('data-new-album'))startAlbumEdit();
- if(target.hasAttribute('data-open-album')){albumView=target.dataset.openAlbum;albumEdit=null;renderLibrary();}
+ if(target.hasAttribute('data-album-list')){
+  const list=target.dataset.albumList,step=Number(target.dataset.step);
+  albumPages[list]+=step;
+  if(list==='detail')renderAlbumDetail();else renderAlbumSongs();
+  const pager='[data-album-list="'+list+'"]';
+  ($(pager+'[data-step="'+step+'"]:enabled')||$(pager+':enabled'))?.focus();
+ }
+ if(target.hasAttribute('data-open-album')){albumPages.detail=0;albumView=target.dataset.openAlbum;albumEdit=null;renderLibrary();}
  if(target.hasAttribute('data-edit-album'))startAlbumEdit(target.dataset.editAlbum);
  if(target.hasAttribute('data-albums-back')){albumView=null;albumEdit=null;renderLibrary();}
  if(target.hasAttribute('data-cancel-album')){albumEdit=null;renderLibrary();}
@@ -489,13 +512,16 @@ document.addEventListener('click',e=>{
  if(target.hasAttribute('data-play-album')){const a=state.albums.find(a=>a.id===target.dataset.playAlbum);if(a)playFromAlbum(a);}
  if(target.hasAttribute('data-album-cover')&&albumEdit){albumEdit.art=target.dataset.albumCover;$('#album-cover-preview').src=artworkURL(albumEdit.art);$$('[data-album-cover]').forEach(b=>b.setAttribute('aria-pressed',String(b===target)));}
  if(target.hasAttribute('data-remove-song')&&albumEdit){albumEdit.tracks=albumEdit.tracks.filter(id=>id!==target.dataset.removeSong);renderAlbumSongs();}
- if(target.hasAttribute('data-move-song')&&albumEdit){const i=albumEdit.tracks.indexOf(target.dataset.moveSong),j=i+Number(target.dataset.direction);if(j>=0&&j<albumEdit.tracks.length){[albumEdit.tracks[i],albumEdit.tracks[j]]=[albumEdit.tracks[j],albumEdit.tracks[i]];renderAlbumSongs();}}
+ if(target.hasAttribute('data-move-song')&&albumEdit){const i=albumEdit.tracks.indexOf(target.dataset.moveSong),j=i+Number(target.dataset.direction);if(j>=0&&j<albumEdit.tracks.length){[albumEdit.tracks[i],albumEdit.tracks[j]]=[albumEdit.tracks[j],albumEdit.tracks[i]];albumPages.selected=trackPage(j);renderAlbumSongs();
+  const selector='[data-move-song="'+CSS.escape(target.dataset.moveSong)+'"]';
+  ($(selector+'[data-direction="'+target.dataset.direction+'"]:enabled')||$(selector+':enabled'))?.focus();}}
 });
-document.addEventListener('change',e=>{if(e.target.matches('[data-choose-song]')&&albumEdit){const id=e.target.dataset.chooseSong;if(e.target.checked){if(!albumEdit.tracks.includes(id))albumEdit.tracks.push(id);}else albumEdit.tracks=albumEdit.tracks.filter(item=>item!==id);renderAlbumSongs();}});
+document.addEventListener('change',e=>{if(e.target.matches('[data-choose-song]')&&albumEdit){const id=e.target.dataset.chooseSong;if(e.target.checked){if(!albumEdit.tracks.includes(id))albumEdit.tracks.push(id);}else albumEdit.tracks=albumEdit.tracks.filter(item=>item!==id);renderAlbumSongs();$('[data-choose-song="'+CSS.escape(id)+'"]')?.focus();}});
 window.addEventListener('hashchange',()=>navigate(location.hash.slice(1),false));
 window.addEventListener('sanzo-cloud-update',event=>{
  if(event.detail.namespace!=='workspace')return;
  const latest=event.detail.data;for(const field of ['generationSeen','drafts','albums','liked','workspaces','voiceLibrary'])if(Array.isArray(latest[field]))state[field]=latest[field];
+ if(latest.form&&JSON.stringify(latest.form)!==JSON.stringify(state.form))loadCloudForm(latest.form);
  if(view==='library'&&!albumEdit)renderLibrary();renderDrafts();refreshPlayer();
 });
 const collections=initCollections({state,persist,toast,render:renderDrafts,onPlay:(id,toggle)=>playTrack(id,toggle),materialById:id=>uploadManager?.has(id),removeMaterial:id=>uploadManager?.remove(id),onMove:(id,target)=>{if(editingId===id){$('#draft-workspace').value=target;state.form.workspace=target;}},editingRemoved:id=>{if(editingId===id){editingId=null;$('#editing-label').textContent='新的灵感';}if(current.id===id&&playing)pause();},onPurge:ids=>{if(ids.has(current.id)){sound.stop();nativeAudio.pause();playing=false;elapsed=0;operation++;current=seeds[0];refreshPlayer();}}});
@@ -519,9 +545,14 @@ async function generateABC(form) {
  await generateMusic({...form,model:'yue2-abc',abcNotation:undefined,lyrics:form.abcInstrumental?'':form.abcLyrics,styles:form.abcPrompt,description:form.abcLyrics,instrumental:form.abcInstrumental,gender:form.abcGender,songRvcModel:'',songLoraModel:'',workspace:form.workspace==='default'?'abc':form.workspace});
 }
 const abcControls=initABCControls({readForm,onChange:updateFormStatus,onRefresh:refreshABCWritingOptions,onSave:saveABCResult,onGenerate:generateABC,listDrafts:()=>state.drafts,findDraft:id=>state.drafts.find(d=>d.id===id),onEdit:loadDraft,toast,beforePlay:()=>{if(playing)pause();}});
-fillForm(state.form);
+loadCloudForm(state.form);
+const draftRecovery=initDraftRecovery({
+ panel:$('#draft-recovery'),documentState:()=>cloudDocument('workspace'),warn:toast,
+ restore(form,id){editingId=state.drafts.some(d=>d.id===id&&!d.trashed)?id:null;fillForm({...state.form,...form});persist();toast('本机草稿已恢复到编辑器。');}
+});
 const initialForm=JSON.stringify(readForm());
 window.addEventListener('sanzo-before-sign-in',event=>{
+ if(!cloudStateGuest('workspace'))return;
  const form=JSON.stringify(readForm());
  if(event.detail?.source==='account'&&form===initialForm)return;
  try{sessionStorage.setItem('sanzo-pending-form',form);}
@@ -529,7 +560,7 @@ window.addEventListener('sanzo-before-sign-in',event=>{
 });
 try {
  const pendingForm=sessionStorage.getItem('sanzo-pending-form');
- if(pendingForm){sessionStorage.removeItem('sanzo-pending-form');fillForm({...defaultForm(),...JSON.parse(pendingForm)});}
+ if(pendingForm){sessionStorage.removeItem('sanzo-pending-form');fillForm({...defaultForm(),...JSON.parse(pendingForm)});draftRecovery.capture(state.form,editingId);}
  const briefText=sessionStorage.getItem('sanzo-pending-brief');
  if(briefText){
    sessionStorage.removeItem('sanzo-pending-brief');

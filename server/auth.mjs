@@ -87,12 +87,19 @@ export async function handleAuth(request,env,user,{client='local'}={}){
   if(typeof body.token!=='string'||body.token.length!==43||typeof body.password!=='string'||body.password.length<12||body.password.length>256)return fail('密码需为 12–256 个字符，且需使用有效邀请链接。');
   const invite=await DB.prepare('SELECT i.* FROM auth_invites i JOIN auth_accounts a ON a.user_id=i.user_id WHERE i.token_hash=? AND i.expires_at>? AND a.enabled=1').bind(hash(body.token),Date.now()).first();
   if(!invite)return fail('邀请已失效，请联系管理员重新生成。',410);
-  const encoded=await passwordHash(body.password);
+  const encoded=await passwordHash(body.password),secret=token();
   DB.raw.exec('BEGIN IMMEDIATE');
-  try{const removed=DB.raw.prepare('DELETE FROM auth_invites WHERE token_hash=? AND expires_at>?').run(hash(body.token),Date.now());if(!removed.changes){DB.raw.exec('ROLLBACK');return fail('邀请已失效。',410);}DB.raw.prepare('UPDATE auth_accounts SET password_hash=? WHERE user_id=?').run(encoded,invite.user_id);DB.raw.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(invite.user_id);DB.raw.exec('COMMIT');}
+  try{
+   const removed=DB.raw.prepare('DELETE FROM auth_invites WHERE token_hash=? AND expires_at>? AND user_id IN (SELECT user_id FROM auth_accounts WHERE enabled=1)').run(hash(body.token),Date.now());
+   if(!removed.changes){DB.raw.exec('ROLLBACK');return fail('邀请已失效。',410);}
+   DB.raw.prepare('UPDATE auth_accounts SET password_hash=? WHERE user_id=?').run(encoded,invite.user_id);
+   DB.raw.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(invite.user_id);
+   DB.raw.prepare('INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run(hash(secret),invite.user_id,Date.now()+7*DAY);
+   DB.raw.exec('COMMIT');
+  }
   catch(error){DB.raw.exec('ROLLBACK');throw error;}
   await env.OPS?.record({category:'auth',action:'password_set',actorId:invite.user_id,message:'用户通过一次性邀请完成密码设置。'});
-  return json({ok:true});
+  return json({ok:true,userId:invite.user_id},200,{'Set-Cookie':cookie(secret,url.protocol==='https:')});
  }
  if(path==='/api/admin/invites'&&method==='POST'){
   if(user?.role!=='admin')return fail('需要管理员权限。',403);if(!validEmail(body.email))return fail('请输入有效邮箱。');

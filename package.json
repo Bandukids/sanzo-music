@@ -3,9 +3,17 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "bin": { "sanzo": "cli/bin/sanzo.mjs" },
-  "files": ["cli/bin/", "cli/lib/", "cli/README.md"],
-  "engines": { "node": ">=24" },
+  "bin": {
+    "sanzo": "cli/bin/sanzo.mjs"
+  },
+  "files": [
+    "cli/bin/",
+    "cli/lib/",
+    "cli/README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "cli": "node cli/bin/sanzo.mjs",
     "test:cli": "node --test tests/cli.test.mjs",
@@ -13,6 +21,9 @@
     "dev": "node server.mjs",
     "preview": "node server.mjs --built",
     "build": "node scripts/build.mjs",
+    "postbuild": "node scripts/package-site-cli.mjs",
+    "test:browser": "node --test tests/browser/journeys.mjs",
+    "bench:albums": "node --test tests/browser/album-benchmark.mjs",
     "test": "node --test tests/*.test.mjs",
     "db:generate": "drizzle-kit generate",
     "setup:selfhost": "node scripts/setup-self-hosted.mjs",
@@ -29,6 +40,7 @@
     "drizzle-kit": "^0.31.4",
     "drizzle-orm": "^0.44.5",
     "esbuild": "^0.25.10",
-    "miniflare": "^4.20251001.0"
+    "miniflare": "^4.20251001.0",
+    "playwright": "1.65.2"
   }
 }

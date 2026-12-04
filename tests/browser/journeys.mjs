@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openSite, register} from './site.mjs';
+import {createInvite} from '../../server/auth.mjs';
+
+const pass = 'browser-only-password';
+const workspace = '**/api/state/workspace';
+async function saved(page, action) {
+  const response = page.waitForResponse(r => r.url().endsWith('/api/state/workspace') && r.request().method() === 'PUT' && r.ok());
+  await Promise.all([response, action()]);
+}
+async function blockWrites(route) {
+  if (route.request().method() === 'PUT') await route.abort('internetdisconnected');
+  else await route.continue();
+}
+function sampleAudio() {
+  const length = 8000 * 10;
+  const wav = Buffer.alloc(44 + length, 128);
+  wav.write('RIFF'); wav.writeUInt32LE(36 + length, 4); wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(length, 40);
+  return wav;
+}
+
+test('self-hosted browser journeys', {timeout: 180000}, async t => {
+  const {openContext, origin, store, network, env} = await openSite(t);
+  async function tab(t) {
+    const context = await openContext();
+    t.after(() => context.close());
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    page.on('dialog', dialog => dialog.accept());
+    return {context, page};
+  }
+
+  await t.test('guest idea survives signup, first favorite survives reload', async t => {
+    const {page, context} = await tab(t);
+    await page.goto(origin + '/create/');
+    await page.locator('#song-description').fill('A melody from the train');
+    await page.getByRole('link', {name:'登录或注册'}).click();
+    await page.locator('[data-auth-mode="register"]').click();
+    await page.locator('#email').fill('listener@example.test');
+    await page.locator('#password').fill(pass);
+    await page.locator('#submit').click();
+    await page.waitForURL('**/create/**');
+    await page.waitForFunction(() => document.querySelector('#song-description')?.value === 'A melody from the train');
+    const user = (await (await context.request.get(origin + '/api/auth/session')).json()).user;
+    await page.locator('[data-account-entry]').waitFor();
+    await page.waitForFunction(async () => (await (await fetch('/api/state/workspace')).json()).data?.form?.description === 'A melody from the train');
+    await page.goto(origin + '/explore/');
+    const favorite = page.getByRole('button',{name:'收藏 Midnight in Paris',exact:true}).first();
+    await saved(page, () => favorite.click());
+    await page.reload();
+    await page.getByRole('button',{name:'取消收藏 Midnight in Paris',exact:true}).first().waitFor();
+    assert.ok((await store.document(user.id,'workspace')).data.liked.includes('jazz'));
+  });
+
+  await t.test('invitation signs in immediately and a returning member keeps guest lyrics', async t => {
+    const {context, page} = await tab(t);
+    const email = 'invited@example.test';
+    const invite = await createInvite(env.DB,email);
+    await page.goto(origin + '/login/?next=%2Fcreate%2F#invite=' + invite.token);
+    await page.locator('#password').fill(pass);
+    await page.getByRole('button',{name:'设置密码并登录'}).click();
+    await page.waitForURL('**/create/**');
+    assert.equal((await (await context.request.get(origin + '/api/auth/session')).json()).user.id, invite.userId);
+    await context.request.post(origin + '/api/auth/logout');
+    await page.reload();
+    await page.locator('#song-description').fill('Guest lyrics for a returning member');
+    await page.getByRole('link',{name:'登录或注册'}).click();
+    await page.locator('#email').fill(email);
+    await page.locator('#password').fill(pass);
+    await page.locator('#submit').click();
+    await page.waitForURL('**/create/**');
+    await page.waitForFunction(() => document.querySelector('#song-description')?.value === 'Guest lyrics for a returning member');
+    await page.waitForFunction(async () => (await (await fetch('/api/state/workspace')).json()).data?.form?.description === 'Guest lyrics for a returning member');
+  });
+
+  await t.test('offline retry, two-tab draft recovery, account isolation', async t => {
+    const {context,page} = await tab(t);
+    const owner = await register(context, origin, 'writer@example.test');
+    await page.goto(origin + '/create/');
+    const input = page.locator('#song-description');
+    await saved(page, () => input.fill('Published form'));
+    await page.route(workspace, blockWrites);
+    await input.fill('First unsubmitted verse');
+    await page.getByRole('button',{name:'重试保存'}).waitFor();
+    await page.unroute(workspace, blockWrites);
+    await saved(page, () => page.getByRole('button',{name:'重试保存'}).click());
+    assert.equal((await store.document(owner,'workspace')).data.form.description, 'First unsubmitted verse');
+
+    const second = await context.newPage();
+    await second.goto(origin + '/create/');
+    await second.waitForFunction(() => document.querySelector('#song-description')?.value === 'First unsubmitted verse');
+    network.failWorkspaceWrites = true;
+    t.after(() => { network.failWorkspaceWrites = false; });
+    await context.setOffline(true);
+    await input.fill('Offline tab one');
+    await second.locator('#song-description').fill('Offline tab two');
+    await second.getByRole('button',{name:'重试保存'}).waitFor();
+    await second.close();
+    await context.setOffline(false);
+    await page.reload();
+    const panel = page.locator('#draft-recovery');
+    await panel.locator('summary').click();
+    await panel.locator('pre').filter({hasText:'Offline tab two'}).waitFor();
+    await panel.getByRole('button',{name:'丢弃这份本机草稿'}).click();
+    await panel.locator('pre').filter({hasText:'Offline tab one'}).waitFor();
+    assert.equal(await input.inputValue(), 'First unsubmitted verse');
+    const other = await register(context, origin, 'another@example.test');
+    network.failWorkspaceWrites = false;
+    await panel.getByRole('button',{name:'恢复到编辑器'}).click();
+    await page.getByText('登录账号已切换，请刷新后继续。',{exact:true}).waitFor();
+    assert.equal((await store.document(other,'workspace')).data, null);
+    await page.reload();
+    await page.locator('#tab-library').click();
+    assert.equal(await panel.isVisible(), false);
+    await context.request.post(origin + '/api/auth/login', {data:{email:'writer@example.test',password:pass}});
+    await page.reload();
+    await page.locator('#tab-create').click();
+    await panel.locator('summary').click();
+    await saved(page, () => panel.getByRole('button',{name:'恢复到编辑器'}).click());
+    assert.equal((await store.document(owner,'workspace')).data.form.description,'Offline tab one');
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#song-description')?.value === 'Offline tab one');
+    assert.equal(await panel.isVisible(), false);
+  });
+
+  await t.test('listening continues in the original album with real audio progress', async t => {
+    const {page,context} = await tab(t);
+    const owner = await register(context,origin,'player@example.test');
+    const drafts = Array.from({length:23}, (_, i) => ({id:'demo-' + i, title:'Demo ' + i, kind:'demo'}));
+    await store.save(owner,'workspace',{drafts,albums:[
+      {id:'one',title:'One',tracks:['blue',...drafts.map(d => d.id),'sunset','jazz']},{id:'two',title:'Two',tracks:['sunset','afterglow']}
+    ]},0);
+    await page.route('**/api/releases/*/audio', route => route.fulfill({contentType:'audio/wav',body:sampleAudio()}));
+    await page.goto(origin + '/create/#library');
+    await page.locator('[data-open-album="one"]').click();
+    await page.locator('[data-play-album="one"]').click();
+    await page.waitForFunction(() => document.querySelector('#current-time')?.textContent === '0:01');
+    assert.equal(await page.locator('.album-song').count(),25);
+    await page.locator('.album-song [data-play="sunset"]').click();
+    await page.locator('[data-albums-back]').click();
+    await page.locator('[data-open-album="two"]').click();
+    await page.locator('#next').click();
+    await page.waitForFunction(() => document.querySelector('#player-title')?.textContent === 'Midnight in Paris');
+  });
+});

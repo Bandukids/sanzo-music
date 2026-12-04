@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {CliError, required, choice, number, identifier} from './errors.mjs';
 import {validateCookie, writeConfig} from './config.mjs';
-import {stdinText, secret, textInput, jsonInput, saveFile} from './io.mjs';
+import {accountEmail, stdinText, secret, textInput, jsonInput, saveFile} from './io.mjs';
 import {waitFor} from './client.mjs';
 
 const string = description => ({type: 'string', description});
@@ -165,18 +165,33 @@ async function purge(ctx, id) {
 
 function yes(ctx) { if (!ctx.options.yes) throw new CliError('永久删除需要 --yes。'); }
 
+async function saveSession(ctx, response) {
+  const cookie = /(?:^|,\s*)sanzo_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(response.headers.get('set-cookie') || '')?.[1];
+  if (!cookie) throw new CliError('操作成功，但服务未返回登录会话。请运行 sanzo login。', {code: 'SESSION', exitCode: 3});
+  await writeConfig(ctx.configPath, {cookie: 'sanzo_session=' + cookie});
+}
+
 export function createCommands() {
   const commands = [];
   const add = (path, usage, description, options, handler) => commands.push({path, usage, description, options, handler});
-  add('auth login', '--email <email>', '登录 sanzomusic.com 账号', {email: string('网站账号邮箱'), 'password-stdin': boolean('从标准输入读取密码')}, async c => {
-    const email = required(c.options.email, '--email');
-    const password = await secret(c, c.options['password-stdin']);
-    const response = await c.client.request('/api/auth/login', {method: 'POST', data: {email, password}, authenticated: false, raw: true});
-    const cookie = /(?:^|,\s*)sanzo_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(response.headers.get('set-cookie') || '')?.[1];
-    if (!cookie) throw new CliError('登录成功但未收到会话 Cookie。', {code: 'SESSION', exitCode: 3});
-    await writeConfig(c.configPath, {cookie: 'sanzo_session=' + cookie});
-    return {loggedIn: true, url: c.url, email};
-  });
+  const credentials = {email: string('账号邮箱，交互模式可省略'), 'password-stdin': boolean('从标准输入读取密码')};
+  for (const [path, endpoint, description] of [
+    ['login', 'login', '登录网站账号'], ['auth login', 'login', '登录网站账号'],
+    ['signup', 'register', '使用邮箱注册并登录']
+  ]) {
+    add(path, '', description, credentials, async c => {
+      if (endpoint === 'register') {
+        const policy = await c.client.request('/api/auth/options', {authenticated: false});
+        if (!policy.registrationOpen) throw new CliError('本站当前仅接受邀请，请使用管理员提供的邀请链接。');
+        c.progress('请设置至少 12 个字符的密码。');
+      }
+      const email = await accountEmail(c);
+      const password = await secret(c, c.options['password-stdin']);
+      const response = await c.client.request('/api/auth/' + endpoint, {method: 'POST', data: {email, password}, authenticated: false, raw: true});
+      await saveSession(c, response);
+      return {loggedIn: true, url: c.url, email};
+    });
+  }
   add('auth accept', '--invite <url>', '接受一次性邀请并设置密码', {invite: string('完整邀请链接或邀请 token'), 'password-stdin': boolean('从标准输入读取密码')}, async c => {
     let token = required(c.options.invite, '--invite');
     if (/^https?:/.test(token)) {
@@ -185,7 +200,10 @@ export function createCommands() {
       token = new URLSearchParams(invite.hash.slice(1)).get('invite');
     }
     if (!/^[A-Za-z0-9_-]{43}$/.test(token || '')) throw new CliError('邀请格式无效。');
-    return c.client.request('/api/auth/accept', {method: 'POST', data: {token, password: await secret(c, c.options['password-stdin'])}, authenticated: false});
+    const response = await c.client.request('/api/auth/accept', {method: 'POST', data: {token, password: await secret(c, c.options['password-stdin'])}, authenticated: false, raw: true});
+    if (!response.headers.has('set-cookie')) return {ok: true, loggedIn: false, message: '密码已设置，请运行 sanzo login。'};
+    await saveSession(c, response);
+    return {ok: true, loggedIn: true, url: c.url};
   });
   add('auth import-cookie', '--cookie-stdin', '导入 sanzomusic.com 浏览器登录会话', {'cookie-stdin': boolean('从标准输入读取 Cookie')}, async c => {
     if (!c.options['cookie-stdin']) throw new CliError('请使用 --cookie-stdin 从标准输入传入 Cookie。');

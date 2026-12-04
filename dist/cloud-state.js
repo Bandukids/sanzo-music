@@ -9,6 +9,11 @@ export async function api(path,options={}) {
  if(!response.ok){if(response.status===401){clearAuthSession();if(mutation)await requireSignIn();}const error=Error(result.error?.message||'云端服务暂不可用。');error.status=response.status;error.code=result.error?.code;error.current=result.current;throw error;}
  return result;
 }
+const accountHeaders=s=>s.ownerId?{'X-Sanzo-Account':encodeURIComponent(s.ownerId)}:{};
+export function cloudDocument(namespace) {
+ const s=sessions.get(namespace);
+ return s?.ready?{ownerId:s.ownerId,revision:s.revision,form:s.base?.form}:null;
+}
 const copy=value=>JSON.parse(JSON.stringify(value));
 function status(namespace,value,message='',operation){
  const detail={namespace,status:value,message,operation};
@@ -20,7 +25,7 @@ export async function openCloudState(namespace,fallback={}) {
  if(sessions.has(namespace)){const existing=sessions.get(namespace);await existing.loading;return copy(existing.data);}
  const s={data:copy(fallback),base:null,revision:0,ready:false,dirty:false,timer:null,running:null,failed:null};sessions.set(namespace,s);
  s.loading=(async()=>{
-  try{const loaded=await api('/api/state/'+namespace);s.data=loaded.data??copy(fallback);s.base=copy(loaded.data);s.revision=loaded.revision;s.ready=true;status(namespace,'saved');}
+  try{const loaded=await api('/api/state/'+namespace);s.data=loaded.data??copy(fallback);s.base=copy(loaded.data);s.revision=loaded.revision;s.ownerId=loaded.ownerId;s.ready=true;status(namespace,'saved');}
   catch(error){if(error.status===401){s.guest=true;status(namespace,'guest');}else{s.failed=error;status(namespace,'error',error.message,'read');}}
  })();
  await s.loading;
@@ -41,12 +46,12 @@ export async function flushCloudState(namespace) {
  s.running=(async()=>{
   try{
    await s.loading;
-   if(!s.ready){const recovered=await api('/api/state/'+namespace);s.data=mergeState(s.base,s.data,recovered.data||{});s.base=copy(recovered.data);s.revision=recovered.revision;s.ready=true;window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));}
+   if(!s.ready){const recovered=await api('/api/state/'+namespace);s.data=mergeState(s.base,s.data,recovered.data||{});s.base=copy(recovered.data);s.revision=recovered.revision;s.ownerId=recovered.ownerId;s.ready=true;window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));}
    let attempts=0;
    while(s.dirty){
     const sent=copy(s.data);s.dirty=false;status(namespace,'saving');
     try{
-     const result=await api('/api/state/'+namespace,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:sent,revision:s.revision})});
+     const result=await api('/api/state/'+namespace,{method:'PUT',headers:{...accountHeaders(s),'Content-Type':'application/json'},body:JSON.stringify({data:sent,revision:s.revision})});
      s.base=sent;s.revision=result.revision;channel?.postMessage({namespace});attempts=0;
     }catch(error){
      s.dirty=true;
@@ -73,12 +78,12 @@ export async function refreshCloudState(namespace,{retry=false}={}) {
  const revision=s.revision;
  s.refreshing=(async()=>{
   try{
-   const latest=await api('/api/state/'+namespace);
+   const latest=await api('/api/state/'+namespace,{headers:accountHeaders(s)});
    if(s.dirty||s.running||s.revision!==revision)return;
    const changed=!s.ready||latest.revision!==revision;
    if(!changed&&!s.failed)return;
    if(changed){
-    s.data=latest.data??(s.ready?{}:s.data);s.base=copy(latest.data);s.revision=latest.revision;s.ready=true;
+    s.data=latest.data??(s.ready?{}:s.data);s.base=copy(latest.data);s.revision=latest.revision;s.ownerId=latest.ownerId;s.ready=true;
    }
    s.failed=null;status(namespace,'saved');
    if(changed)window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));
@@ -91,6 +96,7 @@ export async function refreshCloudState(namespace,{retry=false}={}) {
  })();return s.refreshing;
 }
 channel?.addEventListener('message',event=>refreshCloudState(event.data.namespace));
+window.addEventListener('online',()=>sessions.forEach((s,n)=>{if(s.failed)retryCloudState(n)?.catch(()=>{});}));
 window.addEventListener('focus',()=>sessions.forEach((_,namespace)=>refreshCloudState(namespace)));
 window.addEventListener('beforeunload',event=>{if([...sessions.values()].some(s=>s.dirty||s.running)){event.preventDefault();event.returnValue='';}});
 

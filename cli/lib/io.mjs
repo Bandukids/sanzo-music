@@ -4,6 +4,7 @@ import {dirname, resolve} from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {randomUUID} from 'node:crypto';
+import {createInterface} from 'node:readline/promises';
 import {StringDecoder} from 'node:string_decoder';
 import {CliError, required} from './errors.mjs';
 
@@ -30,6 +31,15 @@ export async function textInput(value, ctx) {
 export async function jsonInput(value, ctx) {
   const text = await textInput(value, ctx);
   try { return JSON.parse(text); } catch { throw new CliError('JSON 格式无效。'); }
+}
+
+export async function accountEmail(ctx) {
+  if (ctx.options.email) return ctx.options.email.trim();
+  if (!ctx.stdin.isTTY || ctx.options['password-stdin']) throw new CliError('非交互模式请使用 --email 指定邮箱。');
+  const prompt = createInterface({input: ctx.stdin, output: ctx.stderr});
+  try {
+    return required((await prompt.question('账号邮箱：', {signal: ctx.signal})).trim(), '账号邮箱');
+  } finally { prompt.close(); }
 }
 
 export async function secret(ctx, fromStdin) {
