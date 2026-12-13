@@ -3,6 +3,7 @@ import {readFile,stat,realpath} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {resolve,sep,extname} from 'node:path';
 import {Readable} from 'node:stream';
+import {acceptsGzip,createGzipCache} from './static-text.mjs';
 import {handleAssistant} from './assistant.mjs';
 import {handleLibrary} from './library.mjs';
 import {handleGenerations} from './generations.mjs';
@@ -17,6 +18,7 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:
 export function createApp(env,{origin='http://127.0.0.1:4173',root=resolve('dist/client'),fetchImpl=fetch}={}){
  const publicURL=new URL(origin);if(publicURL.pathname!=='/'||publicURL.search||publicURL.hash||publicURL.username)throw Error('PUBLIC_ORIGIN must be an origin');
  root=resolve(root);
+ const compressed=createGzipCache();
  env.OPS||=createOperations(env);
  env.ASSETS={fetch:async request=>{const pathname=new URL(request.url).pathname;if(!/^\/voices\/(warm|clear|narrator)\.mp3$/.test(pathname))return new Response(null,{status:404});try{return new Response(await readFile(resolve(root,'.'+pathname)),{headers:{'Content-Type':'audio/mpeg'}});}catch{return new Response(null,{status:404});}}};
  return http.createServer({requestTimeout:120000,headersTimeout:15000},async(req,res)=>{
@@ -32,9 +34,9 @@ export function createApp(env,{origin='http://127.0.0.1:4173',root=resolve('dist
     catch{return await send(json({ok:false,error:{message:'媒体存储不可用。'}},503));}
    }
    const headers=new Headers(req.headers);for(const name of [...headers.keys()])if(name.startsWith('oai-')||name==='cf-connecting-ip'||name.startsWith('x-forwarded-'))headers.delete(name);
-   const cookieRequest=new Request(url,{headers}),user=await sessionUser(cookieRequest,env.DB);
-   context.actorId=user?.id||null;
    if(url.pathname.startsWith('/api/')){
+    const user=await sessionUser(new Request(url,{headers}),env.DB);
+    context.actorId=user?.id||null;
     const limit=url.pathname.startsWith('/api/auth/')||url.pathname.startsWith('/api/admin/')?8192:url.pathname==='/api/assistant'?42000:url.pathname.startsWith('/api/state/')?1500000:url.pathname.startsWith('/api/generations')?210000:104857600;
     if(Number(req.headers['content-length'])>limit)return await send(json({error:{message:'请求内容过大。'}},413));
     const request=new Request(url,{method:req.method,headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Readable.toWeb(req),duplex:'half'})});
@@ -64,6 +66,8 @@ export function createApp(env,{origin='http://127.0.0.1:4173',root=resolve('dist
    if(url.pathname==='/signin-with-chatgpt')return await send(new Response(null,{status:302,headers:{Location:'/login/'}}));
    let pathname;try{pathname=decodeURIComponent(url.pathname);}catch{return await send(new Response(null,{status:400}));}
    const protectedPage=/^\/(account|admin)(?:\/|$)/.test(pathname);
+   const user=protectedPage?await sessionUser(new Request(url,{headers}),env.DB):null;
+   context.actorId=user?.id||null;
    if(!user&&protectedPage)return await send(new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(pathname+url.search)}}));
    if(/^\/admin(?:\/|$)/.test(pathname)&&user?.role!=='admin')return await send(new Response('需要管理员权限。',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}}));
    if(pathname.split('/').some(part=>part.startsWith('.')&&part))return await send(new Response(null,{status:404}));
@@ -71,6 +75,12 @@ export function createApp(env,{origin='http://127.0.0.1:4173',root=resolve('dist
    let info;try{info=await stat(file);if(info.isDirectory()){file=resolve(file,'index.html');info=await stat(file);}const actual=await realpath(file);if(!actual.startsWith(await realpath(root)+sep))return await send(new Response(null,{status:403}));}catch{return await send(new Response(null,{status:404}));}
    if(!info.isFile())return await send(new Response(null,{status:404}));
    const cacheHeaders=protectedPage?{'Cache-Control':'private, no-store'}:{'Cache-Control':'no-cache'};
+   // Only generated filenames with a content hash are safe to reuse without revalidation.
+   if(/^\/_startup\/(?:[\w-]+-[A-Z0-9]{8}\.js|style-[a-f0-9]{16}\.css)$/.test(pathname)){
+    cacheHeaders['Cache-Control']='public, max-age=31536000, immutable';
+   }
+   const text=!protectedPage&&info.size>=1024&&info.size<=1048576&&/\.(?:css|js|html|svg|json)$/.test(file);
+   if(text)cacheHeaders.Vary='Accept-Encoding';
    if(!protectedPage){
     const tag=`"${info.size}-${info.mtimeMs}-${info.ctimeMs}"`;
     cacheHeaders.ETag='W/'+tag;
@@ -78,6 +88,11 @@ export function createApp(env,{origin='http://127.0.0.1:4173',root=resolve('dist
     if(condition==='*'||condition?.split(',').some(value=>value.trim().replace(/^W\//,'')===tag)){
      res.writeHead(304,{...security,...cacheHeaders});return res.end();
     }
+   }
+   if(text&&!req.headers.range&&acceptsGzip(req.headers['accept-encoding'])){
+    const bytes=await compressed(file,cacheHeaders.ETag);
+    res.writeHead(200,{...security,...cacheHeaders,'Content-Type':types[extname(file)],'Content-Encoding':'gzip','Content-Length':bytes.length});
+    return res.end(req.method==='HEAD'?undefined:bytes);
    }
    let start=0,end=info.size-1,status=200;
    // A metadata-based ETag is weak and cannot validate a partial download for If-Range.

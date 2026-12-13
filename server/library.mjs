@@ -54,7 +54,34 @@ export async function handleLibrary(request,env) {
   if(state&&namespaces.has(state[1])){
    const expected=request.headers.get('X-Sanzo-Account');
    if(expected&&expected!==encodeURIComponent(user.id))return failure('登录账号已切换，请刷新后继续。',412,'ACCOUNT_CHANGED');
-   if(method==='GET')return json({...await store.document(user.id,state[1]),ownerId:user.id});
+   if(method==='GET'){
+    const workspace=state[1]==='workspace';
+    const known=Number(request.headers.get('X-Sanzo-Revision'));
+    const revision=workspace&&expected&&Number.isSafeInteger(known)&&known>0?known:undefined;
+    const document=await store.document(user.id,state[1],revision);
+    if(document.unchanged)return json(document);
+    return json({...document,ownerId:user.id,...(workspace?{supportsFormPatch:true}:{})});
+   }
+   if(method==='PATCH'&&state[1]==='workspace'){
+    // Limit the operation to the editor form. A revision is meaningful only
+    // for the account that loaded it, even when two accounts have the same revision.
+    if(!expected)return failure('请刷新页面后再保存。',412,'ACCOUNT_CHANGED');
+    const body=await readJSON(request);
+    if(!Number.isSafeInteger(body?.revision)||body.revision<1||!body.form||
+       !validData('workspace',{form:body.form})||Object.keys(body).some(k=>k!=='form'&&k!=='revision')){
+     return failure('表单保存内容格式不正确。');
+    }
+    const current=await store.document(user.id,'workspace');
+    const conflict=latest=>json({error:{code:'CONFLICT',message:'另一页面更新了内容，请合并后重试。'},current:latest},409);
+    if(current.revision!==body.revision)return conflict(current);
+    const data={...current.data,form:body.form};
+    if(!validData('workspace',data))return failure('保存内容格式不正确。');
+    // Keep the same UTF-8 size limit and compare-and-swap as a full write.
+    if(new TextEncoder().encode(JSON.stringify({data,revision:body.revision})).length>1500000)
+     return failure('内容过大，请减少作品数量后重试。',413);
+    if(!await store.save(user.id,'workspace',data,body.revision))return conflict(await store.document(user.id,'workspace'));
+    return json({revision:body.revision+1});
+   }
    if(method==='PUT'){
     const body=await readJSON(request);
     if(!Number.isSafeInteger(body.revision)||body.revision<0||!validData(state[1],body.data))return failure('保存内容格式不正确。');

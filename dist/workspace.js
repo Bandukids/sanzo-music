@@ -692,7 +692,18 @@ async function publishCreation(draft){
   toast(wasPublished?'已取消发布，歌曲保留在我的创作中。':'单曲已发布，可以前往探索音乐聆听。');
  }catch(error){toast(error.message);}finally{publicationBusy.delete(draft.id);}
 }
-loadPublishedTracks().then(list=>{seeds.push(...list.filter(t=>!seeds.some(s=>s.id===t.id)));if(view==='library')renderLibrary();}).catch(()=>{});
+loadPublishedTracks().then(list=>{
+ const existing=new Set(seeds.map(track=>track.id));
+ const additions=list.filter(track=>!existing.has(track.id));
+ if(!additions.length)return;
+ seeds.push(...additions);
+ if(view!=='library')return;
+ // A late catalogue response must not replace the active album form or a
+ // button the user is pressing. Only the track lists depend on these titles.
+ if(albumEdit){renderAlbumSongs();return;}
+ const album=state.albums.find(item=>item.id===albumView);
+ if(album&&additions.some(track=>album.tracks.includes(track.id)))renderAlbumDetail();
+}).catch(()=>{});
 
 function applyCovers(covers){
  let changed=false;

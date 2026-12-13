@@ -3,7 +3,9 @@ import {loginURL} from './auth-routing.js';
 export function downloadJSON(data,name) {const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export function initAccountControls() {
  if(document.querySelector('[data-account-entry]'))return;
- const css=document.createElement('link');css.rel='stylesheet';css.href='/account.css';document.head.append(css);
+ if(!document.querySelector('link[data-account-styles]')){
+  const css=document.createElement('link');css.rel='stylesheet';css.href='/account.css';document.head.append(css);
+ }
  const entry=document.createElement('a');entry.href='/account/';entry.className='account-entry';entry.dataset.accountEntry='';entry.setAttribute('aria-label','我的账号');
  if(location.pathname==='/account/')entry.setAttribute('aria-current','page');
  const avatar=document.createElement('span');avatar.className='account-avatar';avatar.textContent='S';

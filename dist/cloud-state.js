@@ -25,7 +25,7 @@ export async function openCloudState(namespace,fallback={}) {
  if(sessions.has(namespace)){const existing=sessions.get(namespace);await existing.loading;return copy(existing.data);}
  const s={data:copy(fallback),base:null,revision:0,ready:false,dirty:false,timer:null,running:null,failed:null};sessions.set(namespace,s);
  s.loading=(async()=>{
-  try{const loaded=await api('/api/state/'+namespace);s.data=loaded.data??copy(fallback);s.base=copy(loaded.data);s.revision=loaded.revision;s.ownerId=loaded.ownerId;s.ready=true;status(namespace,'saved');}
+  try{const loaded=await api('/api/state/'+namespace);s.data=loaded.data??copy(fallback);s.base=copy(loaded.data);s.revision=loaded.revision;s.ownerId=loaded.ownerId;s.supportsFormPatch=loaded.supportsFormPatch===true;s.ready=true;status(namespace,'saved');}
   catch(error){if(error.status===401){s.guest=true;status(namespace,'guest');}else{s.failed=error;status(namespace,'error',error.message,'read');}}
  })();
  await s.loading;
@@ -48,12 +48,14 @@ export function saveWorkspaceForm(state) {
  const serialized=JSON.stringify(state.form);
  if(serialized===JSON.stringify(s.data.form))return;
  // Keep the previous snapshot immutable while a save or a conflict merge is pending.
- queueSave('workspace',s,{...s.data,form:JSON.parse(serialized)});
+ queueSave('workspace',s,{...s.data,form:JSON.parse(serialized)},true);
 }
 
-function queueSave(namespace,s,next) {
+function queueSave(namespace,s,next,formOnly=false) {
  s.data=next;
  if(s.guest)return;
+ // A following keystroke must never downgrade a pending collection edit.
+ if(!formOnly)s.fullPending=true;
  s.dirty=true;clearTimeout(s.timer);
  if(s.status?.status!=='pending')status(namespace,'pending');
  s.timer=setTimeout(()=>flushCloudState(namespace).catch(()=>{}),700);
@@ -66,13 +68,21 @@ export async function flushCloudState(namespace) {
    if(!s.ready){const recovered=await api('/api/state/'+namespace);s.data=mergeState(s.base,s.data,recovered.data||{});s.base=copy(recovered.data);s.revision=recovered.revision;s.ownerId=recovered.ownerId;s.ready=true;window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));}
    let attempts=0;
    while(s.dirty){
-    const sent=copy(s.data);s.dirty=false;status(namespace,'saving');
+    const partial=namespace==='workspace'&&s.supportsFormPatch&&s.ownerId&&s.revision>0&&!s.fullPending;
+    const sent=partial?{...s.base,form:copy(s.data.form)}:copy(s.data);
+    s.dirty=false;s.fullPending=false;status(namespace,'saving');
     try{
-     const result=await api('/api/state/'+namespace,{method:'PUT',headers:{...accountHeaders(s),'Content-Type':'application/json'},body:JSON.stringify({data:sent,revision:s.revision})});
+     const payload=partial?{form:sent.form,revision:s.revision}:{data:sent,revision:s.revision};
+     const result=await api('/api/state/'+namespace,{method:partial?'PATCH':'PUT',headers:{...accountHeaders(s),'Content-Type':'application/json'},body:JSON.stringify(payload)});
      s.base=sent;s.revision=result.revision;channel?.postMessage({namespace});attempts=0;
     }catch(error){
      s.dirty=true;
+     if(!partial)s.fullPending=true;
+     if(partial&&(error.status===405||error.status===501)){
+      s.supportsFormPatch=false;continue;
+     }
      if(error.status===409&&attempts++<3){
+      s.fullPending=true;
       const remote=error.current;s.data=mergeState(s.base,s.data,remote.data);s.base=copy(remote.data);s.revision=remote.revision;
       window.dispatchEvent(new CustomEvent('sanzo-cloud-update',{detail:{namespace,data:copy(s.data)}}));continue;
      }throw error;
@@ -95,11 +105,14 @@ export async function refreshCloudState(namespace,{retry=false}={}) {
  const revision=s.revision;
  s.refreshing=(async()=>{
   try{
-   const latest=await api('/api/state/'+namespace,{headers:accountHeaders(s)});
+   const headers=accountHeaders(s);
+   if(namespace==='workspace'&&s.ready&&s.ownerId&&revision>0)headers['X-Sanzo-Revision']=String(revision);
+   const latest=await api('/api/state/'+namespace,{headers});
    if(s.dirty||s.running||s.revision!==revision)return;
    const changed=!s.ready||latest.revision!==revision;
    if(!changed&&!s.failed)return;
    if(changed){
+    s.supportsFormPatch=latest.supportsFormPatch===true;
     s.data=latest.data??(s.ready?{}:s.data);s.base=copy(latest.data);s.revision=latest.revision;s.ownerId=latest.ownerId;s.ready=true;
    }
    s.failed=null;status(namespace,'saved');

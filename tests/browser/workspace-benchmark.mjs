@@ -19,6 +19,12 @@ test('large workspaces keep filtering and typing responsive', {timeout: 240000},
     }));
     await store.save(owner, 'workspace', {drafts, liked:['blue'], albums:[{id:'a',title:'Favorites',tracks:['track-0']}]}, 0);
     const page = await context.newPage();
+    const writes = [];
+    page.on('request', request => {
+      if (request.url() === origin + '/api/state/workspace' && request.method() !== 'GET') {
+        writes.push({method:request.method(), bytes:request.postDataBuffer().length});
+      }
+    });
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', {rate:4});
     await page.goto(origin + '/create/');
@@ -61,9 +67,21 @@ test('large workspaces keep filtering and typing responsive', {timeout: 240000},
       await saved;
       return {filter, filterWork, typing, nodes, cards:list.children.length, value:input.value};
     });
-    console.log(JSON.stringify({size, cpuThrottle:4, cards:results.cards, nodes:results.nodes,
+    const workspace = origin + '/api/state/workspace';
+    const fullBytes = (await (await context.request.get(workspace)).body()).length;
+    const [refresh] = await Promise.all([
+      page.waitForResponse(r => r.url() === workspace && r.request().method() === 'GET'),
+      page.evaluate(() => { document.activeElement.blur(); window.dispatchEvent(new Event('focus')); })
+    ]);
+    const refreshBytes = (await refresh.body()).length;
+    assert.equal((await refresh.json()).unchanged,true);
+    assert.ok(refreshBytes < 128);
+    console.log(JSON.stringify({size, writes, fullBytes, refreshBytes, cpuThrottle:4, cards:results.cards, nodes:results.nodes,
       filterMs:median(results.filter), filterHandlerMs:median(results.filterWork), inputHandlerMs:median(results.typing)}));
     assert.equal(results.cards,25);
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].method,'PATCH');
+    assert.ok(writes[0].bytes < 4096, 'A short edit should not upload the collection');
     assert.ok(results.nodes < 1000);
     const saved = (await store.document(owner, 'workspace')).data;
     assert.equal(saved.form.description,results.value);

@@ -25,7 +25,7 @@ export async function openSite(t) {
   const app = createApp(env, {origin, root: resolve('dist/client')});
   const network = {failWorkspaceWrites: false};
   server.on('request', (request, response) => {
-    if (network.failWorkspaceWrites && request.method === 'PUT' && request.url === '/api/state/workspace') {
+    if (network.failWorkspaceWrites && ['PUT','PATCH'].includes(request.method) && request.url === '/api/state/workspace') {
       response.writeHead(503, {'Content-Type':'application/json'});
       response.end(JSON.stringify({error:{message:'测试工作区暂时离线。'}}));
       return;

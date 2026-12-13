@@ -25,6 +25,7 @@
     "test:browser": "node --test tests/browser/journeys.mjs",
     "bench:albums": "node --test tests/browser/album-benchmark.mjs",
     "bench:workspace": "node --test tests/browser/workspace-benchmark.mjs",
+    "bench:startup": "node --test tests/browser/startup-benchmark.mjs",
     "test": "node --test tests/*.test.mjs",
     "db:generate": "drizzle-kit generate",
     "setup:selfhost": "node scripts/setup-self-hosted.mjs",

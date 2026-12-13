@@ -93,20 +93,73 @@ test('typing reuses the collection snapshot and retains edits arriving during a 
  assert.deepEqual(Object.keys(api.exportPending()),[]);
 });
 
+test('form patches preserve queued collection edits, even after a failed full save',async()=>{
+ const {api,requests}=cloud();
+ const opening=api.openCloudState('workspace');
+ const data={form:{lyrics:'old'},drafts:[{id:'a'}],albums:[]};
+ requests[0].resolve({ownerId:'user',revision:2,supportsFormPatch:true,data});
+ const local=structuredClone(await opening);
+ local.form.lyrics='next';
+ api.saveWorkspaceForm(local);
+ const saving=api.flushCloudState('workspace');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests[1].options.method,'PATCH');
+ assert.equal(requests[1].options.headers['X-Sanzo-Account'],'user');
+ assert.deepEqual(JSON.parse(requests[1].options.body),{form:{lyrics:'next'},revision:2});
+ local.albums.push({id:'first',tracks:['a']});
+ api.saveCloudState('workspace',local);
+ local.form.lyrics='newer';
+ api.saveWorkspaceForm(local);
+ requests[1].resolve({revision:3});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests[2].options.method,'PUT');
+ assert.deepEqual(JSON.parse(requests[2].options.body),{data:local,revision:3});
+ local.form.lyrics='last';
+ api.saveWorkspaceForm(local);
+ requests[2].reject(Error('lost connection'));
+ await assert.rejects(saving,/lost connection/);
+ const retry=api.retryCloudState('workspace');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests[3].options.method,'PUT');
+ assert.deepEqual(JSON.parse(requests[3].options.body),{data:local,revision:3});
+ requests[3].resolve({revision:4});
+ await retry;
+});
+
+test('a rolling server downgrade retries an unsupported form patch as a full save',async()=>{
+ const {api,requests}=cloud();
+ const opening=api.openCloudState('workspace');
+ requests[0].resolve({ownerId:'one',revision:1,supportsFormPatch:true,data:{drafts:[],albums:[]}});
+ const local=structuredClone(await opening);
+ local.form={lyrics:'line'};
+ api.saveWorkspaceForm(local);
+ const saving=api.flushCloudState('workspace');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests[1].options.method,'PATCH');
+ requests[1].resolve({},405);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests[2].options.method,'PUT');
+ assert.deepEqual(JSON.parse(requests[2].options.body),{data:local,revision:1});
+ requests[2].resolve({revision:2});
+ await saving;
+});
+
 test('a concurrent album change merges with a form edit without dropping either',async()=>{
  const {api,requests}=cloud();
  const original={form:{lyrics:'old'},drafts:[{id:'a'}],albums:[]};
  const opening=api.openCloudState('workspace');
- requests[0].resolve({revision:1,data:original});
+ requests[0].resolve({revision:1,data:original,ownerId:'user',supportsFormPatch:true});
  const local=await opening;
  local.form.lyrics='new lyrics';
  api.saveWorkspaceForm(local);
  const saving=api.flushCloudState('workspace');
  await new Promise(resolve=>setImmediate(resolve));
  const albums=[{id:'album',tracks:['a']}];
+ assert.equal(requests[1].options.method,'PATCH');
  requests[1].resolve({current:{revision:2,data:{...original,albums}}},409);
  await new Promise(resolve=>setImmediate(resolve));
  const merged=JSON.parse(requests[2].options.body);
+ assert.equal(requests[2].options.method,'PUT');
  assert.equal(merged.revision,2);
  assert.deepEqual(merged.data,{...original,albums,form:{lyrics:'new lyrics'}});
  requests[2].resolve({revision:3});
@@ -136,10 +189,14 @@ test('retrying a failed first read restores the server state without a write',as
 
 test('refresh recovery clears the error even when the remote revision is unchanged',async()=>{
  const {api,requests}=cloud(),opened=api.openCloudState('workspace');
- requests[0].resolve({revision:2,data:{drafts:[]}});await opened;
+ requests[0].resolve({revision:2,ownerId:'writer',data:{drafts:[{id:'local'}]}});await opened;
  const failed=api.refreshCloudState('workspace');requests[1].reject(Error('offline'));await failed;
  assert.equal(api.cloudSyncStatuses()[0].status,'error');
- const retry=api.retryCloudState('workspace');requests[2].resolve({revision:2,data:{drafts:[]}});await retry;
+ const retry=api.retryCloudState('workspace');
+ assert.equal(requests[2].options.headers['X-Sanzo-Revision'],'2');
+ assert.equal(requests[2].options.headers['X-Sanzo-Account'],'writer');
+ requests[2].resolve({revision:2,unchanged:true});await retry;
+ assert.equal(api.peekCloudState('workspace').drafts[0].id,'local');
  assert.equal(api.cloudSyncStatuses()[0].status,'saved');assert.deepEqual(Object.keys(api.exportPending()),[]);
 });
 

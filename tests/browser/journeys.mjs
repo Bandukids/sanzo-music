@@ -6,11 +6,11 @@ import {createInvite} from '../../server/auth.mjs';
 const pass = 'browser-only-password';
 const workspace = '**/api/state/workspace';
 async function saved(page, action) {
-  const response = page.waitForResponse(r => r.url().endsWith('/api/state/workspace') && r.request().method() === 'PUT' && r.ok());
+  const response = page.waitForResponse(r => r.url().endsWith('/api/state/workspace') && ['PUT','PATCH'].includes(r.request().method()) && r.ok());
   await Promise.all([response, action()]);
 }
 async function blockWrites(route) {
-  if (route.request().method() === 'PUT') await route.abort('internetdisconnected');
+  if (['PUT','PATCH'].includes(route.request().method())) await route.abort('internetdisconnected');
   else await route.continue();
 }
 function sampleAudio() {
@@ -33,6 +33,47 @@ test('self-hosted browser journeys', {timeout: 180000}, async t => {
     page.on('dialog', dialog => dialog.accept());
     return {context, page};
   }
+
+  await t.test('mobile home passes a prompt to the editor and retains the chosen theme', async t => {
+    const context = await openContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+    t.after(() => context.close());
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(origin + '/');
+    await page.locator('#song-prompt').fill('凌晨四点，雨落下的声音');
+    await page.locator('a.studio-entry[href="/create/"]').click();
+    await page.waitForURL('**/create/');
+    await page.waitForFunction(() => document.querySelector('#song-description')?.value === '凌晨四点，雨落下的声音');
+    await page.locator('#theme-toggle').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    await page.reload();
+    await page.locator('#draft-list .draft-card').first().waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    assert.equal(await page.locator('[data-account-entry]').count(),1);
+    assert.equal(await page.locator('#song-description').evaluate(el => el.getBoundingClientRect().right <= innerWidth),true);
+    assert.deepEqual(errors,[]);
+  });
+
+  await t.test('late releases update album choices without replacing the active editor', async t => {
+    const {page} = await tab(t);
+    const pending = Promise.withResolvers();
+    await page.route('**/api/releases', route => pending.resolve(route));
+    await page.goto(origin + '/create/#library');
+    await page.locator('[data-open-album]').first().click();
+    await page.locator('[data-edit-album]').first().click();
+    const search = page.locator('#album-search');
+    await search.fill('Late arrival');
+    const route = await pending.promise;
+    await route.fulfill({json:{tracks:[{id:'release-late',title:'Late arrival',artist:'Test'}]}});
+    await page.locator('[data-choose-song="release-late"]').waitFor({state:'attached'});
+    assert.equal(await search.inputValue(),'Late arrival');
+    assert.equal(await search.evaluate(field => document.activeElement === field),true);
+    await page.locator('[data-cancel-album]').click();
+    await page.locator('[data-albums-back]').click();
+    await page.locator('[data-open-album]').first().waitFor();
+  });
 
   await t.test('guest idea survives signup, first favorite survives reload', async t => {
     const {page, context} = await tab(t);

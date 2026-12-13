@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile, cp, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, cp, readdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { build, transform } from 'esbuild';
 import {versionFrontendAssets} from './frontend-versioning.mjs';
+import {bundleStartupPages} from './startup-bundles.mjs';
 const root = resolve(import.meta.dirname, '..');
 const dist = resolve(root, 'dist');
 let sourceBytes=0,optimizedBytes=0;
@@ -18,12 +19,15 @@ async function optimizeText(directory) {
   }
 }
 await mkdir(resolve(dist, 'client'), { recursive: true });
+// Clear only generated, content-hashed bundles before computing the source version.
+await rm(resolve(dist,'client','_startup'),{recursive:true,force:true});
 for (const entry of await readdir(dist, { withFileTypes: true })) {
   if (['client', 'server', '.openai', '_appgen_meta'].includes(entry.name)) continue;
   await cp(resolve(dist, entry.name), resolve(dist, 'client', entry.name), { recursive: true });
 }
 const frontendVersion=await versionFrontendAssets(resolve(dist,'client'));
 await optimizeText(resolve(dist,'client'));
+await bundleStartupPages(dist,resolve(dist,'client'));
 await mkdir(resolve(dist, 'server'), { recursive: true });
 await build({entryPoints:[resolve(root,'worker/index.js')],bundle:true,minify:true,format:'esm',platform:'browser',target:'es2022',outfile:resolve(dist,'server/index.js')});
 await writeFile(resolve(dist, 'server/wrangler.json'), JSON.stringify({ name: 'sanzo-ai-music', main: 'index.js', compatibility_date: '2026-10-03', assets: { directory: '../client', binding: 'ASSETS', run_worker_first: ['/api/*'] } }, null, 2));

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {once} from 'node:events';
 import http from 'node:http';
+import {gunzipSync} from 'node:zlib';
 import {initializeMedia,FileBucket} from '../server/file-bucket.mjs';
 import {selfHostedStorage} from '../server/self-hosted-storage.mjs';
 import {DataStore} from '../server/data-store.mjs';
@@ -112,6 +113,69 @@ async function serve(t,env,root=resolve('dist')){
   req.on('error',reject);req.end(options.body);
  });
 }
+
+test('public text avoids session lookups and gzip respects validators, HEAD, ranges and updates',async t=>{
+ const {root,env}=await fixture(t),directory=resolve(root,'text');
+ await mkdir(directory);
+ const file=resolve(directory,'app.js'),content='export const label="'+('春天'.repeat(500))+'";';
+ await writeFile(file,content);
+ const call=await serve(t,{...env,DB:{prepare(){throw Error('static file queried the database');}}},directory);
+ const headers={'Accept-Encoding':'br, gzip;q=0.7',Cookie:'sanzo_session='+'a'.repeat(43)};
+ const first=await call('/app.js',{headers});
+ assert.equal(first.status,200);
+ assert.equal(first.headers.get('Vary'),'Accept-Encoding');
+ assert.equal(first.headers.get('Content-Encoding'),'gzip');
+ const compressed=Buffer.from(await first.arrayBuffer());
+ assert.equal(gunzipSync(compressed).toString(),content);
+ assert.equal(compressed.length,Number(first.headers.get('Content-Length')));
+ const head=await call('/app.js',{method:'HEAD',headers});
+ assert.equal(Number(head.headers.get('Content-Length')),compressed.length);
+ assert.equal(await head.text(),'');
+ const etag=first.headers.get('ETag');
+ const cached=await call('/app.js',{headers:{...headers,'If-None-Match':etag}});
+ assert.equal(cached.status,304);
+ assert.equal(cached.headers.get('Vary'),'Accept-Encoding');
+ const plain=await call('/app.js',{headers:{'Accept-Encoding':'gzip;q=0, identity'}});
+ assert.equal(plain.headers.get('Content-Encoding'),null);
+ assert.equal(await plain.text(),content);
+ const range=await call('/app.js',{headers:{...headers,Range:'bytes=0-5'}});
+ assert.equal(range.status,206);
+ assert.equal(range.headers.get('Content-Encoding'),null);
+ assert.equal(await range.text(),'export');
+ await writeFile(file,content+'\n// new');
+ const updated=await call('/app.js',{headers:{...headers,'If-None-Match':etag}});
+ assert.notEqual(updated.headers.get('ETag'),etag);
+ assert.equal(gunzipSync(await updated.arrayBuffer()).toString(),content+'\n// new');
+});
+
+test('form-only saves enforce account, revision and total size and leave collections intact',async t=>{
+ const {env}=await fixture(t);
+ const owner=await enrolled(env,'edits@example.test');
+ const store=new DataStore(env.DB);
+ const data={drafts:[{id:'song',lyrics:'a'.repeat(900000)}],albums:[{id:'album',tracks:['song']}],liked:['song']};
+ await store.save(owner,'workspace',data,0);
+ const path='/api/state/workspace';
+ const patch=(body,account=owner,headers={})=>library(env,owner,path,{method:'PATCH',headers:{
+  'Content-Type':'application/json','X-Sanzo-Account':encodeURIComponent(account),...headers},body:JSON.stringify(body)});
+ const body={revision:1,form:{lyrics:'一句歌词'}};
+ assert.equal((await (await library(env,owner,path)).json()).supportsFormPatch,true);
+ assert.equal((await patch(body,'other')).status,412);
+ assert.equal((await patch(body,'')).status,412);
+ assert.equal((await patch(body,owner,{origin:'https://other.test'})).status,403);
+ assert.equal((await patch({...body,drafts:[]})).status,400);
+ assert.equal((await patch({...body,form:[]})).status,400);
+ assert.equal((await patch({...body,form:{lyrics:'歌'.repeat(201000)}})).status,413);
+ assert.equal((await patch(body)).status,200);
+ const check=(revision,account=owner)=>library(env,owner,path,{headers:{'X-Sanzo-Account':encodeURIComponent(account),'X-Sanzo-Revision':String(revision)}});
+ assert.equal((await check(2,'other')).status,412);
+ assert.deepEqual(await (await check(2)).json(),{unchanged:true,revision:2});
+ assert.deepEqual((await (await check(1)).json()).data.form,body.form);
+ const stale=await patch({...body,form:{lyrics:'overwrite'}});
+ assert.equal(stale.status,409);
+ const current=(await stale.json()).current;
+ assert.equal(current.revision,2);
+ assert.deepEqual(current.data,{...data,form:body.form});
+});
 
 test('static files revalidate, changed files refresh, and partial reads retain their byte range',async t=>{
  const {root,env}=await fixture(t),directory=resolve(root,'static');
