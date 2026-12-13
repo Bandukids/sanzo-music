@@ -1,8 +1,9 @@
-import {readFile,writeFile,mkdir,rename,unlink} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,unlink,readdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {resolve} from 'node:path';
 import {DriveBucket} from './drive-bucket.mjs';
 import {FileBucket} from './file-bucket.mjs';
+import {SQLiteDB,migrate} from './sqlite.mjs';
 
 export async function readSetting(directory,name){
  try{
@@ -38,6 +39,32 @@ export function migrationPlan(db){
  return rows;
 }
 
+// First install has no source disk. Never use this entry point for an existing site.
+export async function initializeDriveSite(directory,fetchImpl=fetch){
+ const auth=await readSetting(directory,'drive-auth.json');
+ if(!auth)throw Error('请先运行 npm run drive:connect。');
+ const entries=await readdir(directory);
+ if(entries.some(name=>name!=='drive-auth.json'&&name!=='google-client.json')){
+  throw Error('数据目录已有其他文件，拒绝初始化新站。已有站点请使用 drive:migrate。');
+ }
+ const target=new DriveBucket(auth,fetchImpl);
+ await target.check(true);
+ const filename=resolve(directory,'sanzo.sqlite');
+ await writeFile(filename,'',{flag:'wx',mode:0o600});
+ const db=new SQLiteDB(filename);
+ try{
+  await migrate(db);
+  if(migrationPlan(db).length)throw Error('新站数据库已有素材，拒绝切换。');
+  await activate(directory,target,0);
+ }finally{db.close();}
+}
+
+async function activate(directory,target,verified){
+ const auth=await readSetting(directory,'drive-auth.json');
+ if(!target.marker||auth?.folderId!==target.marker)throw Error('迁移期间 Google Drive 账号或目录发生变化。');
+ await writeSetting(directory,'drive-active.json',{folderId:target.marker,verified,activatedAt:new Date().toISOString()});
+}
+
 async function verify(bucket,key,size,expected){
  const object=await bucket.get(key);
  if(!object||object.size!==size||object.etag!==expected)throw Error('云端素材信息不匹配，已停止切换。');
@@ -52,6 +79,7 @@ export async function migrateMedia({db,directory,source,target,progress=()=>{}})
  const active=await readSetting(directory,'drive-active.json');
  if(active!==null)throw Error('此数据库已启用 Google Drive。');
  const plan=migrationPlan(db);
+ await source.check();
  await target.check(true);
  let copied=0,verified=0;
  for(const row of plan){
@@ -72,9 +100,7 @@ export async function migrateMedia({db,directory,source,target,progress=()=>{}})
  db.raw.exec('BEGIN IMMEDIATE');
  try{
   if(JSON.stringify(migrationPlan(db))!==JSON.stringify(plan))throw Error('迁移期间素材列表已变化，请停止服务后重试。');
-  const auth=await readSetting(directory,'drive-auth.json');
-  if(!target.marker||auth?.folderId!==target.marker)throw Error('迁移期间 Google Drive 账号或目录发生变化。');
-  await writeSetting(directory,'drive-active.json',{folderId:target.marker,verified,activatedAt:new Date().toISOString()});
+  await activate(directory,target,verified);
  }finally{db.raw.exec('ROLLBACK');}
  return {verified,copied};
 }

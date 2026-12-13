@@ -6,7 +6,7 @@ import {basename,join,resolve} from 'node:path';
 // Bundle only the production landing page and editor. Other pages still use
 // the versioned modules directly. Keep separate entry points so the editor's
 // top-level await never blocks the sidebar or theme controls.
-export async function bundleStartupPages(source, client) {
+export async function bundleStartupPages(source, client, {demos=false}={}) {
   const outdir = join(client,'_startup');
   await mkdir(outdir,{recursive:true});
   const pages = await Promise.all(['index.html','create/index.html'].map(async name => ({
@@ -18,7 +18,7 @@ export async function bundleStartupPages(source, client) {
     const entries = Array.from(html.matchAll(scripts), m => m[1]);
     const styles = Array.from(html.matchAll(sheets), m => m[1]);
     if (!styles.length || !entries.length) throw Error('Missing startup assets for '+path);
-    const urls = await bundleScripts(source,outdir,entries);
+    const urls = await bundleScripts(source,outdir,entries,demos);
     // Account controls append their stylesheet last in development. Preserve
     // that order without another blocking stylesheet discovered by JavaScript.
     const file = await bundleStyles(client,outdir,[...styles,'account.css']);
@@ -35,12 +35,13 @@ export async function bundleStartupPages(source, client) {
   }
 }
 
-async function bundleScripts(source,outdir,entries) {
+async function bundleScripts(source,outdir,entries,demos) {
   const {metafile} = await build({
     absWorkingDir:source, entryPoints:[...entries], outdir, entryNames:'[name]-[hash]',
     bundle:true, splitting:true, format:'esm', target:'es2022', minify:true,
     legalComments:'eof', metafile:true,
     plugins:[{name:'site-root',setup(b) {
+      if(demos)b.onResolve({filter:/^\.?\/community-audio\.js$/},()=>({path:resolve(outdir,'..','community-audio.js')}));
       b.onResolve({filter:/^\/[\w-]+\.js$/}, ({path}) => ({path:resolve(source,'.'+path)}));
     }}]
   });

@@ -10,7 +10,6 @@ import {randomBytes,createHash} from 'node:crypto';
 import {loadConfig} from '../server/config.mjs';
 import {DriveBucket,exchangeToken} from '../server/drive-bucket.mjs';
 import {readSetting,writeSetting,migrationPlan,migrateMedia} from '../server/drive-storage.mjs';
-import {SQLiteDB,migrate} from '../server/sqlite.mjs';
 import {FileBucket} from '../server/file-bucket.mjs';
 
 const scope='https://www.googleapis.com/auth/drive.file';
@@ -88,23 +87,28 @@ async function main([action,...args]){
  if(action!=='migrate'||args.length>1||(args.length===1&&args[0]!=='--apply'))throw Error('请使用 drive:connect、drive:status 或 drive:migrate [--apply]。');
  if(active){console.log('此数据库已启用 Google Drive。');return;}
  const filename=resolve(directory,'sanzo.sqlite');
+ if(!existsSync(filename)){
+  const message='未找到站点数据库 '+filename+'。请核对 DATA_DIR 和数据库卷。新站可先连接 Drive，再使用 setup:selfhost -- --drive --email 管理员邮箱。';
+  if(args.length)throw Error(message);
+  console.log(message);return;
+ }
  if(!args.length){
-  const raw=existsSync(filename)?new DatabaseSync(filename,{readOnly:true}):null;
+  const raw=new DatabaseSync(filename,{readOnly:true});
   try{
-   const rows=raw?migrationPlan({raw}):[];
+   const rows=migrationPlan({raw});
    console.log('数据库 '+filename+'\n待迁移 '+rows.length+' 个文件，共 '+rows.reduce((n,r)=>n+r.bytes,0)+' 字节。');
    console.log('尚未复制或切换。请核对数据库位置，停止站点后运行 npm run drive:migrate -- --apply。');
-  }finally{raw?.close();}
+  }finally{raw.close();}
   return;
  }
  if(!auth)throw Error('请先运行 npm run drive:connect。');
- const db=new SQLiteDB(filename);
+ // Moving media must never create a fresh schema in an empty or unrelated volume.
+ const raw=new DatabaseSync(filename);
  try{
-  await migrate(db);
   const source=new FileBucket(config.MEDIA_ROOT||resolve(directory,'media'),config.MEDIA_STORAGE_ID);
-  const result=await migrateMedia({directory,db,source,target:new DriveBucket(auth),progress:(n,total)=>console.log('已校验 '+n+'/'+total)});
+  const result=await migrateMedia({directory,db:{raw},source,target:new DriveBucket(auth),progress:(n,total)=>console.log('已校验 '+n+'/'+total)});
   console.log('已复制 '+result.copied+' 个文件，校验 '+result.verified+' 个。重启站点后使用 Google Drive。原文件已保留。');
- }finally{db.close();}
+ }finally{raw.close();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  main(process.argv.slice(2)).catch(error=>{

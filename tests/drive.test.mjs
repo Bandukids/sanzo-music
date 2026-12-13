@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,rm,rename} from 'node:fs/promises';
+import {mkdtemp,readdir,rm,rename} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {authorize} from '../scripts/google-drive.mjs';
 import {DriveBucket} from '../server/drive-bucket.mjs';
-import {readSetting,writeSetting,mediaBucket,migrateMedia} from '../server/drive-storage.mjs';
+import {readSetting,writeSetting,mediaBucket,migrateMedia,initializeDriveSite} from '../server/drive-storage.mjs';
 import {initializeMedia,FileBucket} from '../server/file-bucket.mjs';
 import {selfHostedStorage} from '../server/self-hosted-storage.mjs';
 import {backupStorage,restoreStorage} from '../server/backup.mjs';
@@ -107,6 +109,43 @@ test('Drive streams ranges, rejects wrong ranges and shared folders, and trashes
  await assert.rejects(bucket.check(true),/Google Drive/);
  mock.offline=true;
  await assert.rejects(bucket.head('unknown'),/Google Drive/);
+});
+
+test('a Drive-only install checks authorization before creating a database and never needs a media disk',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'sanzo-drive-new-')),mock=fakeDrive();
+ t.after(()=>rm(directory,{recursive:true,force:true,maxRetries:4}));
+ const install=()=>initializeDriveSite(directory,mock.fetch);
+ await assert.rejects(install(),/drive:connect/);
+ await writeSetting(directory,'drive-auth.json',credentials);
+ mock.offline=true;
+ await assert.rejects(install(),/不可用/);
+ assert.deepEqual(await readdir(directory),['drive-auth.json']);
+ mock.offline=false;
+ await install();
+ assert.equal((await readSetting(directory,'drive-active.json')).verified,0);
+ const bucket=await mediaBucket(directory,{MEDIA_BACKEND:'google-drive'},mock.fetch);
+ assert.equal(bucket.backend,'google-drive');
+ await bucket.put('first',Buffer.from('new music'));
+ assert.equal(await (await bucket.get('first')).text(),'new music');
+ const files=await readdir(directory);
+ assert.ok(files.includes('sanzo.sqlite')&&!files.includes('media'));
+ await assert.rejects(install(),/已有其他文件/);
+ await rename(join(directory,'sanzo.sqlite'),join(directory,'offline.sqlite'));
+ await assert.rejects(selfHostedStorage({DATA_DIR:directory}),/拒绝自动创建空库/);
+ assert.ok(!(await readdir(directory)).includes('sanzo.sqlite'));
+});
+
+test('migration cannot silently initialize a missing production database',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'sanzo-drive-missing-'));
+ t.after(()=>rm(directory,{recursive:true,force:true,maxRetries:4}));
+ await writeSetting(directory,'drive-auth.json',credentials);
+ const script=fileURLToPath(new URL('../scripts/google-drive.mjs',import.meta.url));
+ for(const apply of [false,true]){
+  const result=spawnSync(process.execPath,[script,'migrate',...(apply?['--apply']:[])],{env:{...process.env,DATA_DIR:directory},encoding:'utf8'});
+  assert.equal(result.status,apply?1:0);
+  assert.match(result.stdout+result.stderr,/未找到站点数据库/);
+  assert.deepEqual(await readdir(directory),['drive-auth.json']);
+ }
 });
 
 test('copy, verify and activate Drive, then play, upload and back up with original disk detached', async t=>{
