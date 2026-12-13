@@ -1,0 +1,22 @@
+[
+  "CREATE TABLE `assets` (\n\t`id` text NOT NULL,\n\t`owner` text NOT NULL,\n\t`object_key` text NOT NULL,\n\t`name` text NOT NULL,\n\t`mime` text NOT NULL,\n\t`bytes` integer NOT NULL,\n\t`kind` text NOT NULL,\n\t`status` text NOT NULL,\n\t`created_at` text NOT NULL,\n\tPRIMARY KEY(`owner`, `id`),\n\tFOREIGN KEY (`owner`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action\n)",
+  "CREATE TABLE auth_accounts (\n  user_id TEXT PRIMARY KEY REFERENCES users(id), email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  password_hash TEXT, role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('admin','user')),\n  enabled INTEGER NOT NULL DEFAULT 1, quota_bytes INTEGER NOT NULL DEFAULT 1073741824 CHECK(quota_bytes>=0),\n  created_at TEXT NOT NULL\n )",
+  "CREATE TABLE auth_attempts (client TEXT PRIMARY KEY,count INTEGER NOT NULL,expires_at INTEGER NOT NULL)",
+  "CREATE TABLE auth_invites (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES auth_accounts(user_id),expires_at INTEGER NOT NULL)",
+  "CREATE TABLE auth_sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES auth_accounts(user_id),expires_at INTEGER NOT NULL)",
+  "CREATE TABLE auth_settings (name TEXT PRIMARY KEY,value TEXT NOT NULL)",
+  "CREATE TABLE `covers` (\n\t`owner` text NOT NULL,\n\t`target_type` text NOT NULL,\n\t`target_id` text NOT NULL,\n\t`id` text NOT NULL,\n\t`request_key` text NOT NULL,\n\t`provider` text NOT NULL,\n\t`task_id` text,\n\t`status` text NOT NULL,\n\t`art` text NOT NULL,\n\t`asset_id` text,\n\t`prompt` text NOT NULL,\n\t`error` text,\n\t`lease_until` integer DEFAULT 0 NOT NULL,\n\t`checked_at` integer DEFAULT 0 NOT NULL,\n\t`updated_at` text NOT NULL,\n\tPRIMARY KEY(`owner`, `target_type`, `target_id`),\n\tFOREIGN KEY (`owner`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action\n)",
+  "CREATE TABLE `documents` (\n\t`owner` text NOT NULL,\n\t`namespace` text NOT NULL,\n\t`data` text NOT NULL,\n\t`revision` integer DEFAULT 1 NOT NULL,\n\t`updated_at` text NOT NULL,\n\tPRIMARY KEY(`owner`, `namespace`),\n\tFOREIGN KEY (`owner`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action\n)",
+  "CREATE TABLE `generations` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`owner` text NOT NULL,\n\t`request_key` text NOT NULL,\n\t`provider` text NOT NULL,\n\t`input` text NOT NULL,\n\t`task_id` text,\n\t`status` text NOT NULL,\n\t`asset_id` text,\n\t`error` text,\n\t`usage` text,\n\t`lease_until` integer DEFAULT 0 NOT NULL,\n\t`checked_at` integer DEFAULT 0 NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tFOREIGN KEY (`owner`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action\n)",
+  "CREATE TABLE ops_events (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,\n  level TEXT NOT NULL CHECK(level IN ('info','warn','error')),category TEXT NOT NULL,\n  action TEXT NOT NULL,actor_id TEXT,resource_id TEXT,request_id TEXT,provider TEXT,model TEXT,\n  status INTEGER,duration_ms INTEGER,code TEXT,message TEXT NOT NULL,\n  prompt_tokens INTEGER,completion_tokens INTEGER,repeat_count INTEGER NOT NULL DEFAULT 1,\n  repeat_key TEXT NOT NULL UNIQUE\n )",
+  "CREATE TABLE `releases` (\n\t`generation_id` text PRIMARY KEY NOT NULL,\n\t`owner` text NOT NULL,\n\t`metadata` text NOT NULL,\n\t`published_at` text NOT NULL,\n\tFOREIGN KEY (`generation_id`) REFERENCES `generations`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`owner`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action\n)",
+  "CREATE TABLE `users` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`email` text NOT NULL,\n\t`name` text NOT NULL,\n\t`bytes` integer DEFAULT 0 NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n)",
+  "CREATE INDEX `assets_owner_status` ON `assets` (`owner`,`status`)",
+  "CREATE UNIQUE INDEX `covers_id` ON `covers` (`id`)",
+  "CREATE INDEX `generations_owner_created` ON `generations` (`owner`,`created_at`)",
+  "CREATE UNIQUE INDEX `generations_owner_request` ON `generations` (`owner`,`request_key`)",
+  "CREATE INDEX ops_events_actor_time ON ops_events(actor_id,last_seen_at DESC)",
+  "CREATE INDEX ops_events_level_time ON ops_events(level,last_seen_at DESC)",
+  "CREATE INDEX ops_events_time ON ops_events(last_seen_at DESC,id DESC)",
+  "CREATE INDEX `releases_published` ON `releases` (`published_at`)"
+]

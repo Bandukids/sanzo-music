@@ -1,6 +1,6 @@
-# 固定域名接入
+# 自托管备选方案的域名接入
 
-自有域名接入采用 Cloudflare 正式命名隧道，应用继续运行在 Mac mini，媒体继续保存在 NAS。本机正式入口为 https://sanzomusic.com，隧道名为 `sanzo-music`；应用只监听本机 4173 端口。
+正式站使用 [Workers 云端部署](cloud-hosting.md)。以下步骤仅适用于需要将 Cloudflare Tunnel 转发到自有主机的部署。示例使用 Mac mini、NAS 和本机 4173 端口。
 
 ## 用户需要完成的步骤
 

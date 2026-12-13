@@ -45,12 +45,12 @@
         <h2>Google Drive</h2>
         <p><strong>由站点管理员连接 Google Drive。</strong>普通用户使用 SANZO Music 时无需授权自己的 Google 账号。站点将上传的音频、参考音色、乐谱、生成结果和封面存放在管理员账号下的私有媒体目录中。管理员作为目录所有者可以访问这些文件。</p>
         <p>我们仅申请 <code>drive.file</code>，用于创建私有目录，以及管理由应用创建或经用户明确提供给应用的文件。站点读取文件标识、名称、格式、大小、校验和、目录归属和共享状态，用于定位文件、核对完整性及检查目录权限。站点不会扫描管理员的其他云端文件。</p>
-        <p>服务器使用离线授权，在管理员关闭浏览器后继续上传、读取、分段播放、备份和移除媒体。授权凭据存放在服务器受限目录中。浏览器通过站内链接获取媒体，不会收到 Google 访问令牌。</p>
+        <p>服务器使用离线授权，在管理员关闭浏览器后继续上传、读取、分段播放和移除媒体。离线授权凭据保存在 Cloudflare Workers 的加密密钥配置中。浏览器通过站内链接获取媒体，不会收到 Google 访问令牌。</p>
         <p>我们按 <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noreferrer">Google API 服务用户数据政策</a>及其有限使用要求处理 Google 用户数据。我们不出售从 Google API 获得的数据，不将其用于广告定向或训练通用人工智能模型。</p>
       </section>
       <section id="services">
         <h2>外部服务</h2>
-        <p>Cloudflare 为网站提供网络转发和访问保护，会处理连接地址与请求信息。部分页面从 Google Fonts 加载字体，浏览器会向该服务发起网络请求。Google Drive 负责存储和传输上述媒体。</p>
+        <p>Cloudflare 托管本站并提供访问保护，会处理连接地址与请求信息。网站使用 Cloudflare 的数据库保存账号、密码哈希、作品索引、草稿、任务和运行记录。部分页面从 Google Fonts 加载字体，浏览器会向该服务发起网络请求。Google Drive 负责存储和传输上述媒体。</p>
         <p>在站点已配置相关服务、且你发起对应任务时，歌词或文案请求会将必要的提示词和文本交给 DeepSeek 处理。音乐或封面生成任务可能将歌词、描述、选中的参考音频或其他所需素材交给 RunningHub 处理。请只提交有权使用的内容。</p>
       </section>
       <section id="retention">

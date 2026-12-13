@@ -21,10 +21,13 @@ export class SQLiteDB {
   });
   return statement();
  }
- async batch(statements) {
+ transactionSync(callback) {
   this.raw.exec('BEGIN IMMEDIATE');
-  try{const results=statements.map(s=>{const result=this.raw.prepare(s.sql).run(...s.values);return {success:true,meta:{changes:Number(result.changes)}};});this.raw.exec('COMMIT');return results;}
+  try{const result=callback();this.raw.exec('COMMIT');return result;}
   catch(error){this.raw.exec('ROLLBACK');throw error;}
+ }
+ async batch(statements) {
+  return this.transactionSync(()=>statements.map(s=>{const result=this.raw.prepare(s.sql).run(...s.values);return {success:true,meta:{changes:Number(result.changes)}};}));
  }
  async quota(owner){return Number(this.raw.prepare('SELECT quota_bytes FROM auth_accounts WHERE user_id=?').get(owner)?.quota_bytes??1073741824);}
  async snapshot(filename){return backup(this.raw,filename);}

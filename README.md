@@ -1,6 +1,6 @@
 # SANZO AI Music
 
-SANZO 是一个音乐创作、语音生成和歌曲再创作网站。当前版本使用浏览器 JavaScript、Node.js、Cloudflare Workers、D1 和 R2；通过 DeepSeek 辅助创作，通过 RunningHub 调用音频与封面工作流。
+SANZO 是一个音乐创作、语音生成和歌曲再创作网站。正式站使用 [Cloudflare Workers、SQLite 和 Google Drive](docs/cloud-hosting.md)，可以独立于个人电脑运行。仓库也保留了 Node.js 自托管及原有的 D1、R2 接入方式。DeepSeek 辅助创作，RunningHub 执行音频和封面工作流。
 
 ## 已接入的功能
 

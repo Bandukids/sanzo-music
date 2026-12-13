@@ -16,3 +16,6 @@ dist/.openai
 output
 *.log
 *.tar.gz
+
+.wrangler
+.dev.vars*
