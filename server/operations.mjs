@@ -140,7 +140,8 @@ export function createOperations(env) {
   healthPending=(async()=>{
    let database={status:'ok'},nas={status:'ok',message:'媒体存储可用。'};
    try{await DB.prepare('SELECT 1').first();const info=await stat(DB.filename);database.bytes=info.size;const wal=await stat(DB.filename+'-wal').catch(()=>null);database.walBytes=wal?.size||0;}catch{database={status:'error',message:'数据库检查失败。'};}
-   try{await env.BUCKET.check();}catch{nas={status:'error',message:'NAS 不可用，上传和生成会被阻止；请检查挂载与网络。'};}
+   try{await env.BUCKET.check();if(env.BUCKET.backend==='google-drive')nas.message='Google Drive 媒体库可用。';}
+   catch{nas={status:'error',message:env.BUCKET.backend==='google-drive'?'Google Drive 不可用，请检查媒体库授权和网络。':'NAS 不可用，上传和生成会被阻止；请检查挂载与网络。'};}
    healthCache={checkedAt:new Date().toISOString(),application:{status:'ok',startedAt:runtime.startedAt,uptimeSeconds:Math.round(process.uptime()),memoryBytes:process.memoryUsage().rss},database,nas};healthUntil=Date.now()+10000;
    return {...healthCache,sync:{...runtime.sync},backup:await backupStatus(),auditError:runtime.lastAuditError};
   })().finally(()=>{healthPending=null;});

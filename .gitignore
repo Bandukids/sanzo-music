@@ -11,6 +11,10 @@ dist/server/
 dist/.openai/
 
 .sanzo-data/
+client_secret*.json
+drive-auth.json
+drive-active.json
+google-client.json
 .sanzo-backups/
 .deploy.env
 .backup-settings.json

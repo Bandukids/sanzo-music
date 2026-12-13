@@ -1,4 +1,5 @@
 import {createListPager} from './list-pager.js';
+import {albumQueue,audioCache} from './album-playback.js';
 import {albumPage, albumPager, pageSize, trackPage} from './album-pages.js';
 import {initDraftRecovery} from './draft-recovery.js';
 import {initTrash} from '/creator-trash.js';
@@ -32,8 +33,8 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 const time = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const key = 'sanzo-workspace-v2';
 const coverRecords=new Map();
-const abcAudioCache=new Map();
-window.addEventListener('pagehide',()=>{for(const audio of abcAudioCache.values())URL.revokeObjectURL(audio.url);abcAudioCache.clear();},{once:true});
+const abcAudioCache=audioCache();
+window.addEventListener('pagehide',event=>{if(!event.persisted)abcAudioCache.clear();});
 let musicSubmitting=false,songPreview=null,uploadManager=null,trashManager=null;
 const musicWave=()=>'<span class="music-loading-wave" aria-hidden="true">'+Array.from({length:7},()=>'<i></i>').join('')+'</span>';
 function refreshGenerationFeedback() {
@@ -374,12 +375,12 @@ function refreshListPlayback() {
 function refreshPlaying() { if(view==='uploads')uploadManager?.refresh();playbackClock.setPlaying(playing);updatePlayerProgress();refreshPlayer();refreshListPlayback(); }
 function position() { return current.audioURL?nativeAudio.currentTime||elapsed:Math.min(current.duration,elapsed+(playing?(performance.now()-startedAt)/1000:0)); }
 function pause() { elapsed=position();playing=false;operation++;sound.stop();nativeAudio.pause();refreshPlaying(); }
-async function playTrack(id,toggle=true,album=null) {
- const t=findTrack(id);if(!t)return;
+async function playTrack(id,toggle=true,album=null,resolved) {
+ const t=resolved??findTrack(id);if(!t)return;
  if(t.type==='abc'&&!t.audioURL){
   const draft=state.drafts.find(d=>d.id===id);if(draft?.abcOutput!=='audio')return;
   const request=++operation;
-  try{const audio=await abcControls.synthesize(draft);if(request!==operation)return;const entry={url:URL.createObjectURL(audio.wav),duration:audio.duration};abcAudioCache.set(id,entry);t.audioURL=entry.url;t.duration=entry.duration;}
+  try{const audio=await abcControls.synthesize(draft);if(request!==operation)return;const entry=abcAudioCache.put(id,audio.wav,audio.duration);t.audioURL=entry.url;t.duration=entry.duration;}
   catch(error){toast(error.message);return;}
  }
  if(t.type&&t.type!=='songs'&&!t.audioURL){toast('此结果仍为流程预览，真实模型将在后续接入。');return;}
@@ -404,20 +405,25 @@ function finishTrack(){
 }
 nativeAudio.addEventListener('ended',finishTrack);
 
+function playbackQueue(ids){
+ return albumQueue(ids,[...seeds,...(uploadManager?.tracks()||[])],state.drafts,draftTrack);
+}
 function playFromAlbum(album,id){
- const ids=albumTracks(album.tracks).map(track=>track.id);
+ const {ids,resolve}=playbackQueue(album.tracks);
  if(!ids.length)return;
  if(id===undefined)elapsed=0;
- playTrack(id??ids[0],id!==undefined,ids);
+ const first=id??ids[0];
+ playTrack(first,id!==undefined,ids,resolve(first));
 }
 function nextTrack(direction=1) {
- const pool=playbackAlbum?albumTracks(playbackAlbum):seeds;
+ const queue=playbackAlbum?playbackQueue(playbackAlbum):null;
+ const pool=queue?queue.ids:seeds.map(track=>track.id);
  if(!pool.length)return;
- const index=pool.findIndex(t=>t.id===current.id);
+ const index=pool.indexOf(current.id);
  const next=index<0?(direction<0?pool.length-1:0):(index+direction+pool.length)%pool.length;
- const others=shuffled?pool.filter(t=>t.id!==current.id):[];
- const track=others.length?others[Math.floor(Math.random()*others.length)]:pool[next];
- elapsed=0;playTrack(track.id,false,playbackAlbum);
+ const others=shuffled?pool.filter(id=>id!==current.id):[];
+ const id=others.length?others[Math.floor(Math.random()*others.length)]:pool[next];
+ elapsed=0;playTrack(id,false,playbackAlbum,queue?.resolve(id));
 }
 function seekPlayer(seconds){
  elapsed=Math.max(0,Math.min(current.duration,seconds));

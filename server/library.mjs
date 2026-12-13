@@ -44,7 +44,11 @@ export async function handleLibrary(request,env) {
  }
  if(!env.DB)return failure('云端存储暂不可用，请稍后重试。',503,'STORAGE');
  try {
-  const store=new DataStore(env.DB),profile=await store.profile(user);
+  const store=new DataStore(env.DB);
+  // Audio players issue several range reads per track. Owner-scoped media
+  // reads require no profile writes, quota lookup or account creation.
+  const mediaRead=(method==='GET'||method==='HEAD')&&url.pathname.startsWith('/api/assets/');
+  const profile=mediaRead?null:await store.profile(user);
   if(url.pathname==='/api/account'){
    if(method==='GET')return json({profile:{id:profile.id,email:profile.email,name:profile.name,createdAt:profile.created_at},storage:{used:profile.bytes,limit:profile.quota??STORAGE_LIMIT},local:env.LOCAL_PREVIEW===true,selfHosted:env.SELF_HOSTED===true});
    if(method==='PUT'){const body=await readJSON(request);if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>60)return failure('昵称需为 1–60 个字符。');await store.rename(user.id,body.name.trim());return json({name:body.name.trim()});}
@@ -157,7 +161,7 @@ export async function handleLibrary(request,env) {
     try {
      await store.startAsset(user.id,id,key,name,types[ext],bytes,kind);started=true;
      const payload=isABC?abcPayload:env.LOCAL_PREVIEW===true?await request.arrayBuffer():request.body;
-     const written=await env.BUCKET.put(key,payload,{httpMetadata:{contentType:types[ext]}});
+     const written=await env.BUCKET.put(key,payload,{httpMetadata:{contentType:types[ext]},...(env.BUCKET.backend==='google-drive'?{size:bytes,name}:{})});
      if(written.size!==bytes)throw Error('Audio size did not match');
      await store.finishAsset(user.id,id);return json({id,bytes},201);
     }catch(error){try{await env.BUCKET.delete(key);}catch{throw error;}if(started)await store.cancelAsset(user.id,id);await store.release(user.id,bytes);throw error;}

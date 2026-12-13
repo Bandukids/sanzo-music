@@ -3,6 +3,10 @@
 .deploy.env
 .backup-settings.json
 .sanzo-data
+client_secret*.json
+google-client.json
+drive-auth.json
+drive-active.json
 .sanzo-backups
 .sites-runtime
 node_modules
