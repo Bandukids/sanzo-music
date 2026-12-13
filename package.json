@@ -22,7 +22,7 @@
     "preview": "node server.mjs --built",
     "build": "node scripts/build.mjs",
     "postbuild": "node scripts/package-site-cli.mjs",
-    "test:browser": "node --test tests/browser/journeys.mjs",
+    "test:browser": "node --test tests/browser/journeys.mjs tests/browser/public-brand.mjs",
     "bench:albums": "node --test tests/browser/album-benchmark.mjs",
     "bench:workspace": "node --test tests/browser/workspace-benchmark.mjs",
     "bench:startup": "node --test tests/browser/startup-benchmark.mjs",
