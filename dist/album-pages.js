@@ -1,4 +1,4 @@
-const pageSize = 25;
+export const pageSize = 25;
 
 export function albumPage(items, requestedPage) {
   const last = Math.max(0, Math.ceil(items.length / pageSize) - 1);

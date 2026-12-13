@@ -1,3 +1,9 @@
+.list-pager[hidden],#draft-search[hidden]{display:none}
+.list-pager:not([hidden]){display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;margin-block:12px}
+.list-pager select,.list-pager button{width:auto;min-height:38px;font-size:13px;padding:7px 12px}
+.list-pager button:disabled{opacity:.5}
+#draft-search{width:100%;margin:0 0 10px}
+.draft-list[data-paged] .draft-card{animation:none}
 .app-shell .collection-toolbar{display:flex;align-items:center;flex-wrap:nowrap;gap:10px;margin-block:24px 15px;min-width:0}
 .collection-navigation{display:flex;align-items:center;gap:12px;flex:1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:2px 1px}
 .collection-navigation::-webkit-scrollbar,.collection-toolbar .workspace-shelf::-webkit-scrollbar{display:none}

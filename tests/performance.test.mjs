@@ -48,7 +48,7 @@ test('a failed ABC download can be retried without reloading the page',async()=>
 const cloudBundle=await build({entryPoints:[fileURLToPath(new URL('../dist/cloud-state.js',import.meta.url))],bundle:true,write:false,format:'iife',globalName:'cloud',plugins:[{name:'frontend-root',setup(b){b.onResolve({filter:/^\/state-merge\.js$/},()=>({path:fileURLToPath(new URL('../dist/state-merge.js',import.meta.url))}));}}]});
 function cloud(){
  const page=new EventTarget();page.hidden=false;page.querySelector=()=>null;
- const requests=[],context=vm.createContext({window:new EventTarget(),document:page,CustomEvent,setTimeout:()=>1,clearTimeout(){},fetch:(path,options)=>new Promise((resolve,reject)=>requests.push({path,options,reject,resolve:result=>resolve({ok:true,json:async()=>result})}))});
+ const requests=[],context=vm.createContext({window:new EventTarget(),document:page,CustomEvent,setTimeout:()=>1,clearTimeout(){},fetch:(path,options)=>new Promise((resolve,reject)=>requests.push({path,options,reject,resolve:(result,status=200)=>resolve({ok:status<400,status,json:async()=>result})}))});
  vm.runInContext(cloudBundle.outputFiles[0].text,context);
  return {api:context.cloud,requests};
 }
@@ -60,6 +60,60 @@ test('concurrent state consumers wait for one loaded response instead of empty f
  const [a,b]=await Promise.all([first,second]);assert.equal(a.drafts[0].id,'saved');assert.equal(b.drafts[0].id,'saved');
  a.drafts[0].id='changed';assert.equal(b.drafts[0].id,'saved');
 });
+test('typing reuses the collection snapshot and retains edits arriving during a save',async()=>{
+ const {api,requests}=cloud();
+ const opening=api.openCloudState('workspace');
+ const data={drafts:[{id:'song',lyrics:'original'}],albums:[{id:'favorites',tracks:['song']}],form:{lyrics:'draft'}};
+ requests[0].resolve({ownerId:'owner',revision:3,data});
+ const local=await opening;
+ local.voiceLibrary=[{id:'voice',name:'New voice'}];
+ api.saveCloudState('workspace',local);
+ const before=api.peekCloudState('workspace');
+ local.form.lyrics='first verse';
+ api.saveWorkspaceForm(local);
+ assert.equal(api.peekCloudState('workspace').drafts,before.drafts);
+ assert.equal(before.form.lyrics,'draft');
+ const saving=api.flushCloudState('workspace');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(JSON.parse(requests[1].options.body).data.form.lyrics,'first verse');
+ local.form.lyrics='second verse';
+ api.saveWorkspaceForm(local);
+ local.form.lyrics='subsequent local mutation';
+ requests[1].resolve({revision:4});
+ await new Promise(resolve=>setImmediate(resolve));
+ const sent=JSON.parse(requests[2].options.body);
+ assert.equal(sent.revision,4);
+ assert.equal(sent.data.form.lyrics,'second verse');
+ assert.deepEqual(sent.data.drafts,data.drafts);
+ assert.deepEqual(sent.data.voiceLibrary,local.voiceLibrary);
+ assert.equal(requests[2].options.headers['X-Sanzo-Account'],'owner');
+ requests[2].resolve({revision:5});
+ await saving;
+ assert.equal(api.cloudDocument('workspace').form.lyrics,'second verse');
+ assert.deepEqual(Object.keys(api.exportPending()),[]);
+});
+
+test('a concurrent album change merges with a form edit without dropping either',async()=>{
+ const {api,requests}=cloud();
+ const original={form:{lyrics:'old'},drafts:[{id:'a'}],albums:[]};
+ const opening=api.openCloudState('workspace');
+ requests[0].resolve({revision:1,data:original});
+ const local=await opening;
+ local.form.lyrics='new lyrics';
+ api.saveWorkspaceForm(local);
+ const saving=api.flushCloudState('workspace');
+ await new Promise(resolve=>setImmediate(resolve));
+ const albums=[{id:'album',tracks:['a']}];
+ requests[1].resolve({current:{revision:2,data:{...original,albums}}},409);
+ await new Promise(resolve=>setImmediate(resolve));
+ const merged=JSON.parse(requests[2].options.body);
+ assert.equal(merged.revision,2);
+ assert.deepEqual(merged.data,{...original,albums,form:{lyrics:'new lyrics'}});
+ requests[2].resolve({revision:3});
+ await saving;
+ assert.equal(api.cloudDocument('workspace').revision,3);
+});
+
 test('background refresh shares a request and cannot overwrite edits made during loading',async()=>{
  const c=cloud(),opened=c.api.openCloudState('workspace');c.requests[0].resolve({data:{drafts:[]},revision:1});await opened;
  const first=c.api.refreshCloudState('workspace'),second=c.api.refreshCloudState('workspace');assert.equal(c.requests.length,2);

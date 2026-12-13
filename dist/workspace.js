@@ -1,4 +1,5 @@
-import {albumPage, albumPager, trackPage} from './album-pages.js';
+import {createListPager} from './list-pager.js';
+import {albumPage, albumPager, pageSize, trackPage} from './album-pages.js';
 import {initDraftRecovery} from './draft-recovery.js';
 import {initTrash} from '/creator-trash.js';
 import {WOOSH_AVAILABLE} from '/service-availability.js';
@@ -17,7 +18,7 @@ import { initWorkspaceMotion } from '/workspace-motion.js';
 import { communityTracks as seeds } from '/music-catalog.js';
 import { initPlayerLyrics } from '/player-visuals.js';
 import { requestAssistant, withAIButton, isAssistantBusy } from '/ai-assistant.js';
-import { api, openCloudState, saveCloudState, peekCloudState, flushCloudState, cloudStateGuest, cloudDocument } from '/cloud-state.js';
+import { api, openCloudState, saveCloudState, saveWorkspaceForm, peekCloudState, flushCloudState, cloudStateGuest, cloudDocument } from '/cloud-state.js';
 import { storeAudio } from '/training-audio-store.js';
 import { initCoverControls } from '/cover-controls.js';
 import { publishSong, unpublishSong, loadPublishedTracks } from '/published-music.js';
@@ -120,18 +121,45 @@ function renderExplore() {
  $('#explore-empty').hidden=!!list.length;
  $('#creators').innerHTML=[['L','Luna Waves','Lo-fi · 夜晚的温柔'],['N','NEON / 霓虹','Electronic · 城市光影'],['E','Echo Studio','Cinematic · 无垠梦境']].map(c=>`<article class="creator-card glass"><span class="creator-avatar-mini">${c[0]}</span><div><strong>${c[1]}</strong><small>${c[2]}</small></div><button data-follow="${c[1]}" aria-pressed="false" aria-label="关注 ${c[1]}">关注</button></article>`).join('');
 }
-function renderDrafts() {trashManager?.render();uploadManager?.refresh();
- const drafts=collections.visible();collections.renderToolbar();
+const draftList=$('#draft-list');
+const draftSearch=document.createElement('input');
+draftSearch.type='search';
+draftSearch.id='draft-search';
+draftSearch.placeholder='搜索作品名、歌词或描述';
+draftSearch.setAttribute('aria-label',draftSearch.placeholder);
+draftSearch.hidden=true;
+draftList.before(draftSearch);
+const draftPages=createListPager(draftList,'作品',renderDraftRows);
+draftSearch.addEventListener('input',()=>{draftPages.reset();renderDraftRows();});
+
+function renderDrafts() {
+ if(view==='uploads')uploadManager?.refresh();
+ else trashManager?.render();
+ if(view!=='create')return;
+ collections.renderToolbar();
  $('#draft-count').textContent=collections.isTrash()?state.drafts.filter(d=>d.trashed).length+' 个已移除':state.drafts.filter(d=>!d.trashed).length+' 个作品';
+ renderDraftRows();
+ refreshGenerationFeedback();
+}
+
+function renderDraftRows() {
+ const visible=collections.visible();
+ const query=draftSearch.value.trim().toLowerCase();
+ draftSearch.hidden=visible.length<=pageSize&&!draftSearch.value;
+ draftList.toggleAttribute('data-paged',!draftSearch.hidden);
+ const matches=query?visible.filter(d=>[displayCreationTitle(d),d.description,d.lyrics,d.form?.lyrics,d.form?.abcLyrics]
+  .some(text=>typeof text==='string'&&text.toLowerCase().includes(query))):visible;
+ const drafts=draftPages.items(matches,collections.scopeKey());
  const markup=drafts.map(d=>{
   const compact=['speech','sounds'].includes(d.type),isABC=d.type==='abc',abcCover=isABC&&!!d.jobId&&d.form?.abcFlow==='score',hasScore=isABC&&d.form?.abcNotation?.trim(),speechLabel=d.form?.speechModel==='design'?'Qwen TTS · 音色设计':d.form?.speechModel==='rvc'?(d.form?.conversionModel==='svc'?'SVC':'RVC'):(ttsModelNames[d.form?.ttsModel]||'Qwen TTS');
   const pending=!!d.jobId&&isMusicPending(d.jobStatus)&&!d.trashed;
   const abcLabel=abcOutputLabel(d),status=d.trashed?'已移除':d.published?'已发布':d.jobId?(generationStatus[d.jobStatus]||'生成中'):isABC?(d.abcOutput==='ai'?'待接入':d.prototype?'原型示例':d.abcOutput==='audio'?'可试听':d.abcOutput==='staff'||d.abcOutput==='numbered'?'已排版':'草稿'):d.jobId?(generationStatus[d.jobStatus]||'生成中'):d.kind==='demo'?'演示版本':'草稿';
   return `<article class="draft-card ${pending?'is-generating':''} kind-${d.type||'songs'} ${isABC?'output-'+esc(d.abcOutput||'abc'):''} ${compact?'audio-result':''} ${d.trashed?'is-trashed':''} ${editingId===d.id?'is-editing':''}" data-creation-id="${esc(d.id)}" data-trashed="${!!d.trashed}" draggable="${!d.trashed}"><div class="draft-art">${isABC?(abcCover?`<img decoding="async" src="${artworkURL(d.art)}" alt="${esc(d.title)} 乐谱封面">`:icon(d.abcOutput==='audio'?'audio':'score')+`<span>${{numbered:'1 2 3',staff:'SCORE',audio:'AUDIO',ai:'AI / ABC'}[d.abcOutput]||'ABC'}</span>`):compact?icon(d.type==='speech'?'voice':'audio'):`<img decoding="async" src="${artworkURL(d.art)}" alt="${esc(d.title)} 草稿封面">`}${pending?musicWave():['planning','submitting','queued','running'].includes(d.coverStatus)?'<span class="cover-generating-label">封面绘制中</span>':''}${hasScore&&!d.trashed?`<button class="cover-play" data-abc-preview="${esc(d.id)}" aria-label="预览 ${esc(d.title)}">${icon('score')}</button>`:(d.kind==='demo'||d.assetId)&&!d.trashed&&!isABC?`<button class="cover-play" data-play="${esc(d.id)}" aria-label="${compact?'预览':'播放'} ${esc(d.title)}">${icon(playing&&current.id===d.id?'pause':'play')}</button>`:''}</div><div class="draft-body"><div class="draft-topline"><h3>${esc(displayCreationTitle(d))}</h3><span class="status-tag ${d.kind==='demo'?'demo':''}">${status}</span><span class="draft-type">${isABC?abcLabel:creationLabels[d.type]||'Songs'}</span></div><p class="${pending?'draft-generation-hint':''}">${esc(pending?(d.type==='speech'?({planning:'准备文字与音色…',submitting:'提交语音生成…',queued:'等待语音生成开始…',running:'合成语音…'}[d.jobStatus]||generationHint[d.jobStatus]):generationHint[d.jobStatus]):d.jobError||d.description||d.styles||'一个等待被听见的新想法。')}</p><div class="draft-info"><span>${esc(collections.name(d.workspace,d.type))}</span><span>${isABC?abcLabel:d.type==='speech'?speechLabel:d.type==='sounds'?(d.form?.soundsModel==='woosh-vflow'?'Woosh V2A':'Woosh T2A'):(d.mode==='custom'?'高级选项':'Simple')}</span><span>${esc(d.updated||'刚刚保存')}</span></div></div><div class="draft-controls">${d.trashed?`<button class="outline-button" data-restore-creation="${esc(d.id)}">恢复</button>`:`${isABC?`<button class="outline-button" data-play="${esc(d.id)}" data-play-text="播放" aria-label="播放 ${esc(d.title)}" ${d.assetId||hasScore&&d.abcOutput==='audio'?'':'disabled'}>${icon(playing&&current.id===d.id?'pause':'play')}<span>播放</span></button><button class="outline-button" data-abc-preview="${esc(d.id)}" ${hasScore?'':'disabled'}>${icon('score')}预览</button>`:''}<button class="outline-button" data-edit-draft="${esc(d.id)}">${icon('create')}编辑</button>`}${menu(d,true)}</div></article>`;
  }).join('');
- patchCreationList($('#draft-list'),markup);
+ patchCreationList(draftList,markup);
  $('#draft-empty').hidden=!!drafts.length;
- refreshGenerationFeedback();
+ if(!drafts.length&&query)$('#draft-empty-description').textContent='没有找到匹配的作品，试试其他关键词。';
+ if(!drafts.length&&!query)collections.renderToolbar();
  songPreview?.refresh();
 }
 function navigate(next, updateHash=true) {
@@ -206,11 +234,23 @@ function fillForm(form) {
  $('#sound-video-name').textContent=soundReference?'参考记录 · '+soundReference+'（生成前请重新选择文件）':'根据画面里的动作与环境，设计同步声音。';
  speechControls.fill(f);abcControls.fill(f);refreshMusicCapabilities();setMode(f.mode);setCreationType(f.type,true);updateFormStatus();
 }
-function updateFormStatus() { $('#description-count').textContent=`${$('#song-description').value.length} / 5000`;$('#speech-count').textContent=`${$('#speech-text').value.length} / 3000`;$('#sound-count').textContent=`${$('#sound-prompt').value.length} / 1000`;$('#abc-count').textContent=`${$('#abc-notation').value.length} / 50000`;$('#abc-lyrics-count').textContent=`${$('#abc-lyrics').value.length} / 5000`;$$('.advanced-content input[type=range]').forEach(r=>$(`output[for="${r.id}"]`).textContent=r.value+'%');$('output[for="speech-speed"]').textContent=Number($('#speech-speed').value).toFixed(1)+'×';const next=readForm();if(JSON.stringify(state.form)!==JSON.stringify(next)){state.form=next;persist();} }
+function updateFormStatus(event) {
+ $('#description-count').textContent=`${$('#song-description').value.length} / 5000`;$('#speech-count').textContent=`${$('#speech-text').value.length} / 3000`;$('#sound-count').textContent=`${$('#sound-prompt').value.length} / 1000`;$('#abc-count').textContent=`${$('#abc-notation').value.length} / 50000`;$('#abc-lyrics-count').textContent=`${$('#abc-lyrics').value.length} / 5000`;$$('.advanced-content input[type=range]').forEach(r=>$(`output[for="${r.id}"]`).textContent=r.value+'%');$('output[for="speech-speed"]').textContent=Number($('#speech-speed').value).toFixed(1)+'×';
+ const next=readForm();
+ if(JSON.stringify(state.form)===JSON.stringify(next))return;
+ state.form=next;
+ if(fillingCloudForm)return;
+ if(event?.type==='input'&&event.target.matches('textarea,input[type="text"]'))saveWorkspaceForm(state);
+ else persist();
+}
 function startNew() { const type=creationType;editingId=null;fillForm({...defaultForm(),type,model:$('#model').value,speechModel:$('#speech-model').value,ttsModel:$('#tts-model').value,soundsModel:$('#sounds-model').value});$('#editing-label').textContent='新的灵感';renderDrafts();(type==='abc'?$('#abc-prompt'):type==='songs'?$('#song-description'):type==='speech'?$('#'+($('#speech-model').value==='design'?'design-text':$('#speech-model').value==='rvc'?'speech-file':'speech-text')):$('#sound-prompt')).focus({preventScroll:true}); }
 function loadDraft(id) { const d=state.drafts.find(d=>d.id===id);if(!d||d.trashed)return;if(['seedvc-speech','seedvc-song'].includes(d.form?.model)){flushCloudState('workspace').then(()=>{location.href='/studio/?edit='+encodeURIComponent(d.jobId);}).catch(error=>toast(error.message));return;}editingId=id;fillForm({...d.form,title:d.title,description:d.description,styles:d.styles,lyrics:d.lyrics,mode:d.mode||d.form?.mode});$('#editing-label').textContent='正在编辑 · '+d.title;navigate('create');if(innerWidth<=780)$('.composer-panel').scrollIntoView({behavior:'smooth'});toast('草稿已载入左侧创作面板。'); }
 function describeForm(form) { return form.type==='abc'?(form.abcPrompt.trim()||'ABC 乐谱 · '+(form.abcNotation.match(/^T:\s*(.+)$/m)?.[1]||'新的旋律')):form.type==='speech'?(form.speechModel==='design'?form.designText.trim():form.speechModel==='rvc'?'声音转换 · '+(form.speechReference||'待选择音频')+' · '+(form.conversionModel==='svc'?'SVC 参考音色 · '+(form.svcName||'待选择'):$('#rvc-voice').selectedOptions[0].text):form.speechText.trim()):form.type==='sounds'?(form.soundPrompt.trim()||'视频参考 · '+(form.soundReference||'待选择视频')):form.description.trim(); }
-function resetDraftFilters(){collections.showAll();}
+function resetDraftFilters(){
+ const changed=draftPages.reset()||draftSearch.value!=='';
+ draftSearch.value='';
+ return collections.showAll()||changed;
+}
 async function generatePreview() {
  try{if(!await requireSignIn())return;}catch(error){toast(error.message);return;}
  if(busy||isAssistantBusy())return;let form=readForm();if(form.type==='sounds'&&!WOOSH_AVAILABLE){toast('Woosh 音效生成暂不可用，恢复后再开放。');return;}
@@ -410,7 +450,7 @@ $('#sound-video').addEventListener('change',e=>{soundReference=e.target.files[0]
 $('#explore-search').addEventListener('input',e=>{exploreQuery=e.target.value;renderExplore();});
 $$('[data-filter]').forEach(b=>b.addEventListener('click',()=>{exploreFilter=b.dataset.filter;$$('[data-filter]').forEach(option=>option.classList.toggle('active',option===b));renderExplore();}));
 $('#new-idea').addEventListener('click',startNew);$('#composer-form').addEventListener('submit',e=>{e.preventDefault();generatePreview();});
-$('#composer-form').addEventListener('input',()=>{updateFormStatus();draftRecovery.capture(state.form,editingId);$('#editing-label').textContent=editingId?'编辑中 · 未保存修改':'灵感已保留在本地';});$('#composer-form').addEventListener('change',updateFormStatus);$('#instrumental').addEventListener('change',refreshInstrumental);
+$('#composer-form').addEventListener('input',event=>{updateFormStatus(event);draftRecovery.capture(state.form,editingId);$('#editing-label').textContent=editingId?'编辑中 · 未保存修改':'灵感已保留在本地';});$('#composer-form').addEventListener('change',updateFormStatus);$('#instrumental').addEventListener('change',refreshInstrumental);
 $('#abc-instrumental').addEventListener('change',refreshABCWritingOptions);
 let aiBriefSignature=null;
 let aiWritingRevision=0;
@@ -530,7 +570,7 @@ function saveABCResult(form,output) {
  const label=abcOutputLabel(output),base=(form.title.trim().replace(/ · (?:ABC 乐谱|简谱|五线谱|ABC 合成音乐|AI 编曲设想)$/,'')||form.abcNotation.match(/^T:\s*(.+)$/m)?.[1]||'新的旋律').slice(0,48);
  const title=base+' · '+label;
  const draft={id:'score-'+crypto.randomUUID(),type:'abc',title,description:form.abcPrompt||'按 ABC 乐谱的音高与节奏'+(output.abcOutput==='audio'?'合成':'排版'),lyrics:form.abcInstrumental?'':form.abcLyrics,styles:form.abcPrompt,workspace:form.workspace,art:'liquid-glass.png',kind:'draft',updated:'刚刚保存',form:{...form,title},...output};
- state.drafts.unshift(draft);persist();collections.showAll();renderDrafts();return draft;
+ state.drafts.unshift(draft);persist();resetDraftFilters();renderDrafts();return draft;
 }
 async function generateABC(form) {
  if(!form.abcLyrics.trim()&&!form.abcPrompt.trim())throw Error('填写一句灵感、歌词或音乐风格，再生成 ABC 与音乐。');
@@ -621,7 +661,7 @@ const musicTaskPolling=observeTaskPolling(musicTaskPoller);
 async function generateMusic(form) {
  busy=true;musicSubmitting=true;$('#generate').disabled=true;$('#generate').classList.add('is-generating');$('#generate').setAttribute('aria-busy','true');$('#generate span').textContent='正在创作';$$('[data-type]').forEach(b=>b.disabled=true);
  refreshGenerationFeedback();
- const scopeChanged=collections.showAll();if(view!=='create')navigate('create');else if(scopeChanged)renderDrafts();
+ const scopeChanged=resetDraftFilters();if(view!=='create')navigate('create');else if(scopeChanged)renderDrafts();
  const speech=form.type==='speech';
  const submission={...form,...(speech?{model:form.speechModel==='tts'?(form.ttsModel==='index-tts'?'index-voice-clone':'qwen-voice-clone'):'qwen-voice-design'}:{}),requestKey:crypto.randomUUID()};
  try{

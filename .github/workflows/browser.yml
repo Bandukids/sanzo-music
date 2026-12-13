@@ -19,3 +19,4 @@ jobs:
       - run: npm run build
       - run: npm run test:browser
       - run: npm run bench:albums
+      - run: npm run bench:workspace

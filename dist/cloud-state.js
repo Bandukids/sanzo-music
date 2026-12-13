@@ -36,9 +36,26 @@ export const cloudStateReady=namespace=>sessions.get(namespace)?.ready===true;
 export const cloudStateGuest=namespace=>sessions.get(namespace)?.guest===true;
 export function saveCloudState(namespace,data) {
  const s=sessions.get(namespace);if(!s)return;
- const next=copy(data);if(JSON.stringify(next)===JSON.stringify(s.data))return;
- if(s.guest){s.data=next;return;}
- s.data=next;s.dirty=true;clearTimeout(s.timer);status(namespace,'pending');
+ const serialized=JSON.stringify(data);
+ if(serialized===JSON.stringify(s.data))return;
+ queueSave(namespace,s,JSON.parse(serialized));
+}
+
+export function saveWorkspaceForm(state) {
+ const s=sessions.get('workspace');
+ // New accounts also need their starter collections on the first write.
+ if(!s?.data?.drafts||!s.data.albums)return saveCloudState('workspace',state);
+ const serialized=JSON.stringify(state.form);
+ if(serialized===JSON.stringify(s.data.form))return;
+ // Keep the previous snapshot immutable while a save or a conflict merge is pending.
+ queueSave('workspace',s,{...s.data,form:JSON.parse(serialized)});
+}
+
+function queueSave(namespace,s,next) {
+ s.data=next;
+ if(s.guest)return;
+ s.dirty=true;clearTimeout(s.timer);
+ if(s.status?.status!=='pending')status(namespace,'pending');
  s.timer=setTimeout(()=>flushCloudState(namespace).catch(()=>{}),700);
 }
 export async function flushCloudState(namespace) {

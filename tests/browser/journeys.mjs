@@ -127,6 +127,48 @@ test('self-hosted browser journeys', {timeout: 180000}, async t => {
     assert.equal(await panel.isVisible(), false);
   });
 
+  await t.test('drafts, materials and trash retain off-page works and update after restore', async t => {
+    const {page,context} = await tab(t);
+    const owner = await register(context, origin, 'pages@example.test');
+    const drafts = Array.from({length:78}, (_, i) => ({
+      id:'piece-' + i, title:'Piece ' + i, type:'songs', workspace:'default',
+      assetId:'audio-' + i, kind:'generated', trashed:i >= 52,
+      lyrics:i === 51 ? 'A forgotten refrain' : 'verse', description:'Piano ' + i
+    }));
+    await store.save(owner,'workspace',{drafts,albums:[],liked:[]},0);
+    await page.goto(origin + '/create/');
+    const cards = page.locator('#draft-list .draft-card');
+    const pages = page.getByLabel('作品页码');
+    await pages.selectOption({index:2});
+    assert.equal(await cards.count(),2);
+    await page.locator('[data-draft-scope="abc"]').click();
+    assert.equal(await cards.count(),0);
+    await page.locator('[data-draft-scope="all"]').click();
+    assert.equal(await cards.first().getAttribute('data-creation-id'),'piece-0');
+    await page.locator('#draft-search').fill('FORGOTTEN');
+    assert.equal(await cards.count(),1);
+    await saved(page, () => page.locator('[data-edit-draft="piece-51"]').click());
+    assert.equal(await page.locator('#song-description').inputValue(),'Piano 51');
+    await page.locator('#draft-search').clear();
+    await page.locator('#app-sidebar a[href="/create/#materials"]').click();
+    await page.getByLabel('素材页码').selectOption({index:2});
+    assert.equal(await page.locator('#upload-list .upload-file').count(),2);
+    await page.locator('#upload-search').fill('Piece 51');
+    await saved(page, () => page.locator('[data-upload-remove="piece-51"]').click());
+    assert.equal(await page.locator('#material-trash-count').textContent(),'27');
+    await page.locator('#material-tab-trash').click();
+    await page.getByLabel('回收站页码').selectOption({index:1});
+    assert.equal(await page.locator('.trash-item').count(),2);
+    await page.locator('#trash-search').fill('Piece 51');
+    await saved(page, () => page.locator('[data-trash-restore="piece-51"]').click());
+    const savedDrafts = (await store.document(owner,'workspace')).data.drafts;
+    assert.equal(savedDrafts.length,78);
+    assert.equal(savedDrafts[51].trashed,false);
+    assert.equal(savedDrafts[52].trashed,true);
+    await page.locator('#material-tab-all').click();
+    await page.locator('#upload-list [data-material-id="piece-51"]').waitFor();
+  });
+
   await t.test('listening continues in the original album with real audio progress', async t => {
     const {page,context} = await tab(t);
     const owner = await register(context,origin,'player@example.test');
