@@ -4,7 +4,7 @@ import {CliError} from './errors.mjs';
 import {SITE_ORIGIN, configPath, readConfig, validateCookie} from './config.mjs';
 import {createCommands} from './commands.mjs';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 const globalOptions = {
   help: {type: 'boolean', short: 'h', description: '显示帮助'},
   version: {type: 'boolean', short: 'v', description: '显示版本'},
@@ -51,6 +51,12 @@ export async function run(argv, {env = process.env, stdin = process.stdin, stdou
     const positionalUsage = command.usage.split(' --')[0];
     const count = (positionalUsage.startsWith('--') ? [] : positionalUsage.match(/<[^>]+>/g) || []).length;
     if (args.length !== count) throw new CliError(`用法：sanzo ${command.path} ${command.usage}`);
+    if (command.path === 'plugin config' || command.path === 'mcp') {
+      const {pluginConfig, serve} = await import('./mcp.mjs');
+      if (command.path === 'plugin config') stdout.write(pluginConfig(args[0]) + '\n');
+      else await serve({env, stdin, stdout, fetchImpl, signal, timeout: options.timeout, version: VERSION});
+      return 0;
+    }
     const path = configPath(env);
     const replacingSession = ['login','signup','auth login','auth import-cookie','auth accept'].includes(command.path);
     const config = replacingSession ? {} : await readConfig(path);

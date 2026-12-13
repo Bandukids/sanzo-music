@@ -1,3 +1,10 @@
+// Enter the workspace in the landing page's palette, including after Back restores this page.
+function startDarkWorkspace() {
+  try { sessionStorage.setItem('sanzo-home-theme', 'dark'); } catch { /* Storage may be blocked. */ }
+}
+startDarkWorkspace();
+window.addEventListener('pageshow', event => { if (event.persisted) startDarkWorkspace(); });
+
 import {TRAINING_AVAILABLE} from '/service-availability.js';
 if(!TRAINING_AVAILABLE)document.querySelectorAll('a[href="/training/"]').forEach(a=>{const badge=document.createElement('small');badge.className='training-status';badge.textContent='暂未开放';a.append(' ',badge);});
 import {requestAssistant,withAIButton,isAssistantBusy} from '/ai-assistant.js';

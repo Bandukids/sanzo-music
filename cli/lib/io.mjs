@@ -24,6 +24,8 @@ export async function stdinText(ctx) {
 
 export async function textInput(value, ctx) {
   required(value, '文本或 @文件');
+  // Plugin arguments are plain text. Only a terminal user can opt into file or stdin expansion.
+  if (ctx.literalText) return value;
   if (value === '-') return stdinText(ctx);
   return value.startsWith('@') ? readFile(value.slice(1), 'utf8') : value;
 }

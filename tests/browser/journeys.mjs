@@ -42,6 +42,8 @@ test('self-hosted browser journeys', {timeout: 180000}, async t => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin + '/');
+    await page.evaluate(() => localStorage.setItem('sanzo-workspace-theme', 'light'));
+    await page.reload();
     await page.locator('#song-prompt').fill('凌晨四点，雨落下的声音');
     await page.locator('a.studio-entry[href="/create/"]').click();
     await page.waitForURL('**/create/');
@@ -62,6 +64,51 @@ test('self-hosted browser journeys', {timeout: 180000}, async t => {
     assert.equal(await page.locator('[data-account-entry]').count(),1);
     assert.equal(await page.locator('#song-description').evaluate(el => el.getBoundingClientRect().right <= innerWidth),true);
     assert.deepEqual(errors,[]);
+  });
+
+  await t.test('sidebar plugin setup selects a client, copies the right prompt and offers manual copy', async t => {
+    const {page} = await tab(t);
+    await page.setViewportSize({width:1366,height:768});
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {
+        if (window.denyCopy) throw new Error('denied');
+        window.copied = text;
+      }}});
+    });
+    await page.goto(origin + '/explore/');
+    await page.locator('#theme-toggle').click();
+    await page.locator('.sidebar-link[href="/plugins/"]').click();
+    await page.waitForURL('**/plugins/');
+    const theme = () => page.locator('html').getAttribute('data-theme');
+    assert.equal(await theme(), 'light');
+    await page.locator('.sidebar-link[aria-current=page][href="/plugins/"]').waitFor();
+    const copy = page.locator('[data-copy="install-prompt"]');
+    for (const key of ['codex','claude','cursor','vscode','generic']) {
+      await page.locator('[data-agent="' + key + '"]').click();
+      const prompt = await page.locator('#install-prompt').textContent();
+      assert.ok(prompt.includes('sanzo plugin config ' + key));
+      assert.match(prompt, /sanzo login/);
+      await copy.click();
+      assert.equal(await page.evaluate(() => window.copied), prompt);
+      assert.equal(await copy.innerText(), '已复制');
+    }
+    await page.locator('summary').click();
+    await page.locator('[data-copy="step-2"]').click();
+    assert.equal(await page.evaluate(() => window.copied), 'sanzo plugin config generic');
+    await page.evaluate(() => { window.denyCopy = true; });
+    await page.locator('[data-copy="check-prompt"]').click();
+    assert.equal(await page.evaluate(() => getSelection().toString()), await page.locator('#check-prompt').textContent());
+    await page.locator('.sidebar-home').click();
+    await page.locator('a[href="/explore/"]').first().click();
+    await page.waitForURL('**/explore/');
+    assert.equal(await theme(), 'dark');
+    await page.setViewportSize({width:375,height:812});
+    await page.locator('.mobile-menu-toggle').click();
+    await page.locator('.sidebar-link[href="/plugins/"]').click();
+    await page.waitForURL('**/plugins/');
+    await page.locator('summary').click();
+    assert.equal(await theme(), 'dark');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });
 
   await t.test('late releases update album choices without replacing the active editor', async t => {

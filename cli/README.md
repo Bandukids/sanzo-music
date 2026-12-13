@@ -2,7 +2,7 @@
 
 这是 [sanzomusic.com](https://sanzomusic.com) 的专用 CLI，安装后直接操作网站上的创作、语音、Studio、作品与素材、专辑、封面、公开发布和账号管理。网站地址已内置，只需登录网站账号即可使用，无需配置网址、运行本地服务器或填写 DeepSeek / RunningHub 密钥。
 
-需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.3.0`。
+需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.4.0`。
 
 ## 安装
 
@@ -21,6 +21,28 @@ sanzo songs create --help
 ```
 
 源码也可直接运行 `node cli/bin/sanzo.mjs` 或 `npm run cli -- ...`，同样连接线上 sanzomusic.com。
+
+## 在 Agent 里使用 SANZO
+
+打开 [插件配置](https://sanzomusic.com/plugins/)，选择客户端，复制安装提示词发给它。插件与 CLI 在同一台电脑、同一用户下运行，通过 [MCP 标准输入输出](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 通信。仅支持远程 URL 的客户端不能直接使用本地插件。
+
+也可以手动安装。先按上文安装 CLI，确认 `sanzo --version` 至少为 `0.4.0`，再由本人在终端运行 `sanzo login`。运行下表对应的命令，只把输出中的 `sanzo` 项合并到已有配置，保存后重启客户端。命令使用本机 Node 和 CLI 的绝对路径，移动安装位置后需要重新生成。
+
+| 客户端 | 获取配置 | 合并位置 |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/mcp/) | `sanzo plugin config codex` | 用户目录下 `.codex/config.toml` 的 `[mcp_servers.sanzo]` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `sanzo plugin config claude` | 项目的 `.mcp.json` 中的 `mcpServers.sanzo`，也可使用 `claude mcp add-json` 进行用户级注册 |
+| [Cursor](https://cursor.com/docs/context/mcp) | `sanzo plugin config cursor` | 用户目录下 `.cursor/mcp.json` 的 `mcpServers.sanzo` |
+| [VS Code](https://code.visualstudio.com/docs/agent-customization/mcp-servers) | `sanzo plugin config vscode` | 在命令面板运行 `MCP: Open User Configuration`，合并 `servers.sanzo` |
+| 其他本地 MCP 客户端 | `sanzo plugin config generic` | 选择 stdio，将输出中 `command` 和 `args` 分别填入命令和参数 |
+
+新建对话，发送下面的验证提示词。
+
+> 请调用 sanzo_status 检查 SANZO 登录状态，再用 sanzo_models 列出可用模型。只做查询，不要生成作品。
+
+- `sanzo_status` 和 `sanzo_models` 可在登录前调用。`sanzo_jobs` 和 `sanzo_job` 只查询当前账号的任务摘要。
+- `sanzo_assistant` 写词或推荐风格，`sanzo_song` 和 `sanzo_speech` 提交生成任务。这些操作会消耗额度，需要 Agent 传入 `confirm: true`。请在客户端保留逐次工具审批，参数本身不能证明用户已授权。每个新生成任务使用新的 `requestKey`，遇到超时先查询，同一任务重试使用原标识。
+- 插件由客户端启动 `sanzo mcp`，无需另开监听端口。不要将登录配置、密码、Cookie 或 API 密钥发给 Agent，避免把含本机路径的配置提交到共享仓库。移除客户端中的 `sanzo` 条目即可断开插件。
 
 ## 登录后直接使用
 

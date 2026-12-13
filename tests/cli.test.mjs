@@ -368,3 +368,90 @@ test('real HTTP server: invitation, login, quota, uploads, state, speech job, al
   assert.equal((await cli(['auth','logout'])).serverSessionRevoked, true);
   assert.equal((await invoke(root, ['account','show'], {fetchImpl})).code, 3);
 });
+
+test('plugin config emits reusable host settings without reading credentials', async t => {
+  const root = await temporary(t);
+  await writeConfig(configPath({XDG_CONFIG_HOME:root}), {cookie:cookieValue});
+  for (const agent of ['codex','claude','cursor','vscode','generic']) {
+    const {stdout} = await execute(process.execPath, ['cli/bin/sanzo.mjs','plugin','config',agent], {env:{...process.env, XDG_CONFIG_HOME:root}});
+    assert.ok(!stdout.includes(cookieValue));
+    const config = agent === 'codex'
+      ? Object.fromEntries(stdout.trim().split('\n').slice(1).map(line => {
+        const [key,value] = line.split(' = '); return [key, JSON.parse(value)];
+      }))
+      : JSON.parse(stdout)[agent === 'vscode' ? 'servers' : 'mcpServers'].sanzo;
+    if (agent === 'codex') assert.match(stdout, /^\[mcp_servers\.sanzo\]/);
+    assert.equal(config.command, process.execPath);
+    assert.deepEqual(config.args, [resolve('cli/bin/sanzo.mjs'), 'mcp']);
+  }
+  assert.notEqual((await invoke(root,['plugin','config','unknown'])).code, 0);
+});
+
+async function mcp(root, requests, fetchImpl) {
+  const input = requests.map(r => typeof r === 'string' ? r : JSON.stringify({jsonrpc:'2.0', ...r})).join('\n') + '\n';
+  let output = '';
+  const code = await run(['mcp'], {env:{XDG_CONFIG_HOME:root}, stdin:Readable.from([input]), fetchImpl,
+    stdout:{write(data) { output += data; return true; }}});
+  assert.equal(code, 0);
+  assert.ok(!output.includes(cookieValue));
+  return output.trim().split('\n').map(line => JSON.parse(line));
+}
+const call = (id, name, args = {}) => ({id, method:'tools/call', params:{name, arguments:args}});
+const content = msg => JSON.parse(msg.result.content[0].text);
+
+test('MCP handles discovery and malformed input, keeps credentials private and rejects unconfirmed tools', async t => {
+  const root = await temporary(t);
+  const messages = await mcp(root, [
+    '{', {id:0, method:'initialize', params:{protocolVersion:'2025-06-18'}}, {method:'notifications/initialized'},
+    {id:1, method:'server/discover'}, {id:2, method:'tools/list'}, call(3,'sanzo_status'), call(4,'sanzo_models'),
+    call(5,'sanzo_job',{id:'../account'}), call(6,'sanzo_song',{styles:'jazz',instrumental:true,requestKey:jobId}),
+    call(7,'sanzo_speech',{text:'hi',confirm:true,requestKey:jobId,path:'bad'}), call(8,'sanzo_delete'), {id:9,method:'ping'}
+  ]);
+  assert.equal(messages.shift().error.code,-32700);
+  assert.deepEqual(messages.map(m => m.id), [0,1,2,3,4,5,6,7,8,9]);
+  assert.equal(messages[0].result.protocolVersion, '2025-06-18');
+  assert.ok(messages[1].result.supportedVersions.includes('2026-07-28'));
+  assert.equal(messages[2].result.tools.length,7);
+  assert.equal(content(messages[3]).loggedIn,false);
+  assert.equal(content(messages[4]).models.length,4);
+  for (const i of [5,6,7]) assert.equal(messages[i].result.isError,true);
+  assert.equal(messages[8].error.code,-32602);
+  assert.deepEqual(messages[9].result,{});
+});
+
+test('MCP reuses CLI inputs as literal text, limits responses and preserves generation keys', async t => {
+  const root = await temporary(t), seen = [];
+  await writeConfig(configPath({XDG_CONFIG_HOME:root}), {cookie:cookieValue});
+  const fake = {id:jobId,status:'queued',input:{title:'Song', lyrics:cookieValue},providerResult:cookieValue};
+  const messages = await mcp(root, [
+    call(0,'sanzo_status'), call(1,'sanzo_jobs'), call(2,'sanzo_job',{id:jobId}),
+    call(3,'sanzo_song',{styles:'@no-file',lyrics:'-',confirm:true,requestKey:jobId}),
+    call(4,'sanzo_speech',{text:'@voice',voice:'deep',confirm:true,requestKey:analysisId}),
+    call(5,'sanzo_assistant',{action:'lyrics',text:'@idea',confirm:true}),
+    call(6,'sanzo_song',{styles:'jazz',instrumental:true,confirm:false,requestKey:jobId}),
+    call(undefined,'sanzo_speech',{text:'silence',confirm:true,requestKey:jobId}),
+    call(7,'sanzo_status')
+  ], async (url, init) => {
+    assert.equal(init.headers.get('cookie'),cookieValue);
+    if (url.pathname === '/api/account') return seen.length ? json({error:{message:cookieValue}},401) : json({email:cookieValue});
+    if (!init.body) return json({jobs:[fake],job:fake});
+    const data = JSON.parse(init.body);
+    seen.push(data);
+    if (url.pathname === '/api/assistant') return json({result:{text:'lyrics',secret:cookieValue}});
+    return json({job:{...fake,input:musicInput(data)}});
+  });
+  assert.equal(messages.length,8);
+  assert.equal(content(messages[0]).loggedIn,true);
+  assert.equal(content(messages[1]).jobs[0].title,'Song');
+  assert.equal(content(messages[2]).id,jobId);
+  assert.equal(content(messages[3]).requestKey,jobId);
+  assert.equal(content(messages[4]).requestKey,analysisId);
+  assert.deepEqual(content(messages[5]),{text:'lyrics'});
+  assert.equal(messages[6].result.isError,true);
+  assert.equal(content(messages[7]).loggedIn,false);
+  assert.equal(seen.length,3);
+  assert.equal(seen[0].styles,'@no-file');
+  assert.equal(seen[0].lyrics,'-');
+  assert.equal(seen[1].designText,'@voice');
+  assert.equal(seen[2].text,'@idea');
+});

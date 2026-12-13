@@ -225,6 +225,8 @@ export function createCommands() {
   add('health', '', '检查 sanzomusic.com 服务状态', {}, c => c.client.request('/healthz', {authenticated: false}));
   add('account show', '', '查看网站账号和容量', {}, c => c.client.request('/api/account'));
   add('account rename', '<name>', '修改账号昵称', {}, c => c.client.request('/api/account', {method: 'PUT', data: {name: c.args[0]}}));
+  add('mcp', '', '启动 Agent 插件（MCP 标准输入输出）', {}, null);
+  add('plugin config', '<agent>', '输出 codex / claude / cursor / vscode / generic 的插件配置', {}, null);
   add('models', '', '列出已接入的模型', {}, async () => ({models, unavailable: ['Sounds / Woosh','模型训练']}));
 
   const actions = ['polish','polish-song','inspire','styles','lyrics','brief','timing','cover','translate','name','emotion'];

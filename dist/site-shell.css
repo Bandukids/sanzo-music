@@ -81,3 +81,10 @@ html[data-theme=light] .album-art>small { color: #fff; }
 @media (max-width: 780px) {
   html[data-theme=light] .app-shell :is(.explore-header, .workspace-header) { background: #f0f7ffde; }
 }
+/* Keep all navigation and account controls reachable on shorter screens. */
+.app-shell .app-sidebar { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+@media(max-height:760px) {
+  .app-sidebar .sidebar-nav { gap:6px; }
+  .app-sidebar .sidebar-link { padding-block:11px; }
+  .app-sidebar .sidebar-footer { padding-top:12px; }
+}
