@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SANZO · 插件配置</title><meta name="theme-color" content="#0a1120"><meta name="color-scheme" content="dark"><script src="/workspace-theme.js"></script><link rel="stylesheet" href="/explore.css"><link rel="stylesheet" href="/site-shell.css"><link rel="stylesheet" href="/account.css"><link rel="stylesheet" href="/plugins.css"><script type="module" src="/site-shell.js"></script><script type="module" src="/plugins.js"></script></head>
+<body class="app-shell" data-page="plugins"><svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol></svg><aside id="app-sidebar" class="app-sidebar" aria-label="应用导航"></aside><header class="explore-header"><div class="header-end"><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到浅色模式" title="切换到浅色模式"><svg><use id="theme-icon" href="#i-moon"/></svg><span id="theme-label">深色</span></button></div></header>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+  <symbol id="done-icon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+</svg>
+<main id="main-content" class="plugins">
+  <header class="plugin-heading">
+    <div><div class="plugin-kicker">SANZO MUSIC &nbsp; / &nbsp; MCP</div>
+      <h1>插件配置</h1>
+      <p>把 SANZO 接入常用的 AI 助手，在对话里写词、生成音乐和语音、查看任务进度。</p>
+    </div>
+    <svg class="signal" viewBox="0 0 257 104" fill="none" aria-hidden="true">
+      <defs><linearGradient id="sound" x2="100%"><stop stop-color="currentColor" stop-opacity=".18"/><stop offset=".55" stop-color="currentColor"/><stop offset="1" stop-color="#b096fa"/></linearGradient></defs>
+      <path stroke="url(#sound)" stroke-width="4.8" stroke-linecap="round" d="M6 49v6 M14 45.5v13 M22 39v26 M30 45v14 M38 42v20 M46 30.5v43 M54 20v64 M62 36v32 M70 45.5v13 M78 38.5v27 M86 24v56 M94 7.5v89 M102 19.5v65 M110 33v38 M118 44v16 M126 37v30 M134 29.5v45 M142 44v16 M150 47v10 M158 41.5v21 M166 48.5v7"/>
+      <path d="M177 52h18a18 18 0 0 0 18 18h9V34h-9a18 18 0 0 0-18 18m27-10h14m-14 20h14" stroke="#b096fa" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.8"/>
+    </svg>
+  </header>
+  <section class="plugin-panel" aria-labelledby="choose-agent">
+    <h2 id="choose-agent">选择你的 Agent</h2>
+    <div class="agent-options" role="group" aria-labelledby="choose-agent">
+      <button type="button" data-agent="codex" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6m9-1h7"/></svg>Codex</button>
+      <button type="button" data-agent="claude" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8"/></svg>Claude Code</button>
+      <button type="button" data-agent="cursor" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10m-9-5 9-5"/></svg>Cursor</button>
+      <button type="button" data-agent="vscode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 12 10V5L4 18l-2-2 15-13 4 2v14l-4 2L2 8Z"/></svg>VS Code</button>
+      <button type="button" data-agent="generic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8M12 17v4"/></svg>其他 MCP</button>
+    </div>
+    <div class="prompt-head">
+      <div><h2 id="install-title">让 Agent 帮你安装</h2><p id="install-tip"></p></div>
+      <button type="button" class="copy primary" data-copy="install-prompt"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制安装提示词</span></button>
+    </div>
+    <div id="install-prompt" class="prompt-text" tabindex="0" aria-labelledby="install-title"></div>
+    <p class="plugin-note">仅适用于支持本机 MCP（stdio）的客户端。登录请在自己的终端完成，生成内容会消耗额度。</p>
+    <details>
+      <summary>手动安装与配置</summary>
+      <ol><li><h3>安装或更新 CLI</h3><p>在运行 Agent 的电脑上准备 <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node.js 24+</a>，打开终端执行。</p><div class="command"><code id="step-0">npm install -g https://sanzomusic.com/sanzo-cli.tgz</code><button type="button" class="copy " data-copy="step-0"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div></li>
+        <li><h3>登录 SANZO</h3><p>请本人在终端完成。已在这台电脑登录 CLI 可以跳过，不要将密码发给 Agent。</p><div class="command"><code id="step-1">sanzo login</code><button type="button" class="copy " data-copy="step-1"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div></li>
+        <li><h3>添加插件配置</h3><p><span id="config-tip"></span></p><div class="command"><code id="step-2">sanzo plugin config codex</code><button type="button" class="copy " data-copy="step-2"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div></li></ol>
+    </details>
+  </section>
+  <section class="verify plugin-panel" aria-labelledby="check-title">
+    <div><h2 id="check-title">验证连接</h2><p>重启客户端，新建对话发送这段提示词。只查询状态，不消耗生成额度。</p></div>
+    <div class="command"><span id="check-prompt">请调用 SANZO 的 sanzo_status 检查登录，再用 sanzo_models 列出可用模型。只做查询，不要生成作品。</span><button type="button" class="copy " data-copy="check-prompt"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制验证提示词</span></button></div>
+  </section>
+  <section class="verify plugin-panel" id="studio-guide" aria-labelledby="studio-heading" hidden>
+    <div class="prompt-head">
+      <div><h2 id="studio-heading">个人算力 · ColabStudio</h2>
+        <p id="studio-state" role="status">正在检查本人会话…</p></div>
+      <button class="copy" id="refresh-studio" type="button">刷新状态</button>
+    </div>
+    <p>仅对当前管理员生效。GPU 启动期间由 RunningHub 生成，就绪后接收新的歌曲。原有任务留在提交时的渠道。</p>
+    <details>
+      <summary>连接本机算力</summary>
+      <ol>
+        <li><h3>准备个人会话</h3><p>按上方手动步骤安装 CLI 0.5.0 或更新版本，并用管理员账号登录。启动 ColabStudio，打开本机 8788 网关并创建专用 API Key。无需公网隧道。</p></li>
+        <li><h3>检查音乐工作流</h3><p>在终端提示时输入网关密钥，不要发到聊天里。检查不会启动 GPU。</p>
+          <div class="command"><code id="studio-check">sanzo colab check</code><button type="button" class="copy" data-copy="studio-check"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div>
+        </li>
+        <li><h3>开启 30 分钟创作会话</h3><p>请先确认 Colab 计算单元余额充足。保持终端打开，首次提交支持的歌曲后可自动唤醒一次 GPU。运行会消耗计算单元。</p>
+          <div class="command"><code id="studio-start">sanzo colab start --minutes 30</code><button type="button" class="copy" data-copy="studio-start"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div>
+        </li>
+        <li><h3>结束与释放</h3><p>按 Ctrl+C 停止分流。请等音频保存后，在 ColabStudio 中释放不用的 GPU。断开连接不会主动关机。</p></li>
+      </ol>
+    </details>
+  </section>
+  <div role="status" class="copy-status" aria-live="polite"></div>
+</main>
+</body></html>

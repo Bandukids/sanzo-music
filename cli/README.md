@@ -2,21 +2,18 @@
 
 这是 [sanzomusic.com](https://sanzomusic.com) 的专用 CLI，安装后直接操作网站上的创作、语音、Studio、作品与素材、专辑、封面、公开发布和账号管理。网站地址已内置，只需登录网站账号即可使用，无需配置网址、运行本地服务器或填写 DeepSeek / RunningHub 密钥。
 
-需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.2.0`。
+需要 **Node.js 24+**。无第三方运行时依赖。当前版本 `0.5.0`。
 
 ## 安装
 
 ```sh
-# 直接安装 GitHub Release
-npm install -g https://github.com/Bandukids/sanzo-music/releases/download/sanzo-cli-v0.2.0/sanzo-music-cli-0.2.0.tgz
+# 从已部署本版本的 SANZO 网站安装
+npm install -g https://sanzomusic.com/sanzo-cli.tgz
 
 # 或：克隆后安装独立 CLI
 git clone https://github.com/Bandukids/sanzo-music.git
 cd sanzo-music
 npm install -g ./cli
-
-# 或：安装 GitHub Release 附件
-npm install -g ./sanzo-music-cli-0.2.0.tgz
 
 sanzo --version
 sanzo --help
@@ -25,11 +22,45 @@ sanzo songs create --help
 
 源码也可直接运行 `node cli/bin/sanzo.mjs` 或 `npm run cli -- ...`，同样连接线上 sanzomusic.com。
 
+## 在 Agent 里使用 SANZO
+
+打开 [插件配置](https://sanzomusic.com/plugins/)，选择客户端，复制安装提示词发给它。插件与 CLI 在同一台电脑、同一用户下运行，通过 [MCP 标准输入输出](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 通信。仅支持远程 URL 的客户端不能直接使用本地插件。
+
+也可以手动安装。先按上文安装 CLI，确认 `sanzo --version` 至少为 `0.4.0`，再由本人在终端运行 `sanzo login`。运行下表对应的命令，只把输出中的 `sanzo` 项合并到已有配置，保存后重启客户端。命令使用本机 Node 和 CLI 的绝对路径，移动安装位置后需要重新生成。
+
+| 客户端 | 获取配置 | 合并位置 |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/mcp/) | `sanzo plugin config codex` | 用户目录下 `.codex/config.toml` 的 `[mcp_servers.sanzo]` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `sanzo plugin config claude` | 项目的 `.mcp.json` 中的 `mcpServers.sanzo`，也可使用 `claude mcp add-json` 进行用户级注册 |
+| [Cursor](https://cursor.com/docs/context/mcp) | `sanzo plugin config cursor` | 用户目录下 `.cursor/mcp.json` 的 `mcpServers.sanzo` |
+| [VS Code](https://code.visualstudio.com/docs/agent-customization/mcp-servers) | `sanzo plugin config vscode` | 在命令面板运行 `MCP: Open User Configuration`，合并 `servers.sanzo` |
+| 其他本地 MCP 客户端 | `sanzo plugin config generic` | 选择 stdio，将输出中 `command` 和 `args` 分别填入命令和参数 |
+
+新建对话，发送下面的验证提示词。
+
+> 请调用 sanzo_status 检查 SANZO 登录状态，再用 sanzo_models 列出可用模型。只做查询，不要生成作品。
+
+- `sanzo_status` 和 `sanzo_models` 可在登录前调用。`sanzo_jobs` 和 `sanzo_job` 只查询当前账号的任务摘要。
+- `sanzo_assistant` 写词或推荐风格，`sanzo_song` 和 `sanzo_speech` 提交生成任务。这些操作会消耗额度，需要 Agent 传入 `confirm: true`。请在客户端保留逐次工具审批，参数本身不能证明用户已授权。每个新生成任务使用新的 `requestKey`，遇到超时先查询，同一任务重试使用原标识。
+- 插件由客户端启动 `sanzo mcp`，无需另开监听端口。不要将登录配置、密码、Cookie 或 API 密钥发给 Agent，避免把含本机路径的配置提交到共享仓库。移除客户端中的 `sanzo` 条目即可断开插件。
+
+## 个人 ColabStudio 创作会话
+
+需要 SANZO 管理员账号、ColabStudio 本机网关和有效的 Colab 计算单元。请在本人交互创作时使用，遵守 [Colab 使用限制](https://research.google.com/colaboratory/faq.html)。网站和 RunningHub 可独立运行。
+
+1. 用管理员账号运行 `sanzo login`。在 ColabStudio 中打开本机网关（127.0.0.1，端口 8788），创建专用 API Key。无需公网隧道。
+2. 运行 `sanzo colab check`，在隐藏输入提示中粘贴网关密钥。此命令列出可运行和缺少的工作流，不会启动 GPU。
+3. 确认 GPU 型号、计算单元余额和自动释放设置。在终端运行 `sanzo colab start --minutes 30` 并输入网关密钥。在[插件配置](https://sanzomusic.com/plugins/)中刷新个人算力状态，保持终端打开。
+4. GPU 冷启动时，本人首个受支持的歌曲由 RunningHub 接单后，CLI 最多唤醒一次本机网关管理的实例。GPU 就绪后，空闲时接收一首新歌。启动中、繁忙、未连接或缺少工作流时，继续走 RunningHub。DeepSeek 仍负责编排。
+5. 到期后停止接新歌，等待现有任务返回。按 Ctrl+C 可提前断开，**不会自动释放 GPU**。请在 ColabStudio 检查并释放不用的实例，避免持续消耗计算单元。
+
+网关密钥只发送至本机。命令也接受 `--key-stdin` 或仅传给当前进程的 `SANZO_COLABSTUDIO_KEY`。不要把密钥粘贴到命令行、聊天或网页。意外断开后，使用同一账号、同一个网关密钥重连，可继续查询已确认的任务。提交状态不明时先检查本机任务记录，请勿重复生成。
+
 ## 登录后直接使用
 
 ```sh
 # 使用 sanzomusic.com 的邮箱和密码，密码交互输入且不回显
-sanzo auth login --email you@example.com
+sanzo login
 sanzo auth status
 sanzo jobs list
 sanzo assets list
@@ -38,12 +69,15 @@ sanzo songs create --styles 'warm piano pop' --lyrics @lyrics.txt --wait
 # 自动化：从秘密文件或密码管理器通过 stdin 传入，避免命令行参数暴露密码
 sanzo auth login --email you@example.com --password-stdin < /secure/password.txt
 
-# 如需使用管理员发给你的邀请设置密码
+# 开放注册时，直接注册并登录
+sanzo signup
+
+# 如需使用管理员发给你的邀请设置密码并登录
 sanzo auth accept --invite 'https://sanzomusic.com/login/#invite=TOKEN'
 sanzo auth logout
 ```
 
-登录状态自动保存到 `~/.config/sanzo/config.json`（遵循 `XDG_CONFIG_HOME`），无需创建或编辑此文件。文件只存登录会话，权限为 `0600`；密码不落盘。会话过期时重新运行 `sanzo auth login`，`auth logout` 退出网站会话并清除本地副本。没有网站账号时先在 [网站登录页](https://sanzomusic.com/login/) 注册。
+登录状态自动保存到 `~/.config/sanzo/config.json`（遵循 `XDG_CONFIG_HOME`），无需创建或编辑此文件。文件只存登录会话，权限为 `0600`；密码不落盘。会话过期时重新运行 `sanzo auth login`，`auth logout` 退出网站会话并清除本地副本。也可以在 [网站登录页](https://sanzomusic.com/login/) 注册。
 
 也可导入 sanzomusic.com 的浏览器 Cookie，或为自动化临时提供 `SANZO_COOKIE`。导入值是该网站请求中的 Cookie 值，不含 `Cookie:` 前缀；导入前会验证账号。一般用户直接邮箱登录即可。
 

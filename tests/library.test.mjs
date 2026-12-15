@@ -21,6 +21,14 @@ test('账号、手动用户管理、版本冲突、素材读取与账号隔离',
   assert.equal((await call('/api/state/workspace','alice',put({drafts:[{id:'first',title:'第一首'}]},0))).status,200);
   assert.equal((await call('/api/state/workspace','alice',put({drafts:[]},0))).status,409);
   assert.equal((await (await call('/api/state/workspace','bob')).json()).data,null);
+  const editor='/api/state/workspace',account={'X-Sanzo-Account':'writer'};
+  assert.equal((await call(editor,'writer',put({drafts:[{id:'demo'}],albums:[]},0))).status,200);
+  const check=()=>call(editor,'writer',{headers:{...account,'X-Sanzo-Revision':'1'}}).then(r=>r.json());
+  assert.deepEqual(await check(),{unchanged:true,revision:1});
+  const patch=await call(editor,'writer',{method:'PATCH',headers:{...account,'content-type':'application/json'},
+   body:JSON.stringify({revision:1,form:{description:'轻音乐'}})});
+  assert.equal(patch.status,200);
+  assert.deepEqual((await check()).data,{drafts:[{id:'demo'}],albums:[],form:{description:'轻音乐'}});
   assert.equal((await call('/api/state/workspace','alice',{...put({},1),headers:{'content-type':'application/json',origin:'https://hostile.test'}})).status,403);
   assert.equal((await call('/api/state/workspace','alice',{method:'PUT',headers:{'content-type':'application/json'},body:'{'})).status,400);
   assert.equal((await call('/api/state/workspace','alice',put({workspaces:Array.from({length:21},(_,i)=>({id:String(i)}))},1))).status,400);

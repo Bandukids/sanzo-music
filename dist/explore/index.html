@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
 <head>
  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="theme-color" content="#dce9f6"><meta name="description" content="在 SANZO 探索音乐，发现精选歌曲和创作者，收集属于你的声音。">
- <title>SANZO · 探索音乐</title><script src="/workspace-theme.js"></script>
+ <meta name="theme-color" content="#0a1120"><meta name="description" content="在 SANZO 探索音乐，发现精选歌曲和创作者，收集属于你的声音。">
+ <title>SANZO · 探索音乐</title><meta name="color-scheme" content="dark"><script src="/workspace-theme.js"></script>
  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b162a'/%3E%3Cpath d='M7 19v-6m6 12V7m6 15V10m6 9v-6' stroke='%23ff914d' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
  <link rel="stylesheet" href="/explore.css"><script type="module" src="/explore.js"></script>
 <link rel="stylesheet" href="/site-shell.css"><script type="module" src="/site-shell.js"></script>
@@ -39,7 +39,7 @@
 <canvas id="workspace-particles" aria-hidden="true"></canvas><div class="page-aura" aria-hidden="true"></div>
 <header class="explore-header glass">
  <div class="shell-breadcrumb"><a href="/">首页</a><span class="breadcrumb-slash">/</span><strong>探索音乐</strong></div>
- <div class="header-tools"><button class="theme-toggle" id="theme-toggle" aria-label="切换到深色模式"><svg aria-hidden="true"><use id="theme-icon" href="#i-sun"/></svg><span id="theme-label">浅色</span></button><button class="icon-button motion-toggle" id="motion-toggle" aria-label="暂停背景动效" aria-pressed="false"><svg aria-hidden="true"><use href="#i-spark"/></svg></button></div>
+ <div class="header-tools"><button class="theme-toggle" id="theme-toggle" aria-label="切换到浅色模式" title="切换到浅色模式"><svg aria-hidden="true"><use id="theme-icon" href="#i-moon"/></svg><span id="theme-label">深色</span></button><button class="icon-button motion-toggle" id="motion-toggle" aria-label="暂停背景动效" aria-pressed="false"><svg aria-hidden="true"><use href="#i-spark"/></svg></button></div>
 </header>
 <main id="explore-content" class="explore-main">
  <div class="search-row"><div class="page-heading"><span class="eyebrow">SANZO / EXPLORE</span><h1>探索音乐<span>。</span></h1></div><div class="explore-search-slot"><form class="search-box glass" role="search" id="search-form"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="music-search" type="search" placeholder="搜索歌曲、创作者或风格" aria-label="搜索歌曲、创作者或风格" autocomplete="off"><span class="search-shortcut" aria-hidden="true">/</span></form></div><button class="collection-entry soft-button" id="collection-entry"><svg aria-hidden="true"><use href="#i-album"/></svg>我的收藏</button></div>
@@ -54,7 +54,7 @@
   <section id="creator-section" aria-labelledby="creator-title"><div class="section-heading"><div><span class="eyebrow">PEOPLE BEHIND THE SOUND</span><h2 id="creator-title">值得关注的创作者</h2></div><span class="secondary-text">遇见一种新的声音</span></div><div id="creator-grid" class="creator-grid"></div></section>
  </div>
  <section id="collection-view" hidden aria-labelledby="collection-title"><div class="section-heading"><div><span class="eyebrow">YOUR PERSONAL COLLECTION</span><h2 id="collection-title">我的收藏</h2></div><div class="heading-actions"><a class="text-button" href="/create/#library">在 Library 编辑专辑</a><button class="soft-button" id="back-discover">返回探索</button></div></div><div id="album-filters" class="album-filters"></div><div id="collection-songs" class="song-grid"></div><div id="collection-empty" class="empty-state glass" hidden><h3>让喜欢的声音留下来</h3><p>收藏歌曲，或把它加入自己的专辑。</p><button class="soft-button" data-discover>去发现音乐</button></div></section>
- <footer class="explore-footer"><span>SANZO · 为灵感而听</span><small>社区内容与热度为示例。演示音轨为合成纯音乐；评论、关注和收藏保存到你的账号。</small></footer>
+ <footer class="explore-footer"><span>SANZO · 为灵感而听</span><small>示例作品的热度仅供参考。登录后，评论、关注和收藏随账号同步。</small></footer>
 </main>
 <section class="player-dock glass listening-dock" id="player-dock" aria-label="底部音乐播放器"><div class="dock-leading"><div class="dock-identity"><button class="dock-track" data-open-player aria-label="展开专业播放器"><img id="dock-cover" src="/assets/liquid-glass.webp" alt="Afterglow 封面"><span><strong id="dock-title">Afterglow</strong><small id="dock-artist">NEON / 霓虹 · 演示音轨</small></span></button></div>
 <details class="player-lyrics" id="player-lyrics">
@@ -102,7 +102,7 @@
       <div class="player-pane" id="player-about" role="tabpanel" aria-labelledby="player-tab-about" hidden></div>
       <div class="player-pane" id="player-comments" role="tabpanel" aria-labelledby="player-tab-comments" hidden>
         <div id="comment-list" class="comment-list"></div>
-        <form id="comment-form" class="comment-form"><label for="comment-input">留下你的听后感</label><textarea id="comment-input" placeholder="这首歌，让你想起了什么？" rows="2" maxlength="500" required></textarea><div><small>仅保存在当前浏览器</small><button class="primary-button" type="submit">发表评论</button></div></form>
+        <form id="comment-form" class="comment-form"><label for="comment-input">留下你的听后感</label><textarea id="comment-input" placeholder="这首歌，让你想起了什么？" rows="2" maxlength="500" required></textarea><div><small id="comment-storage">评论仅自己可见，登录后随账号同步。</small><button class="primary-button" type="submit">发表评论</button></div></form>
       </div>
       <div class="player-pane" id="player-queue" role="tabpanel" aria-labelledby="player-tab-queue" hidden><div class="queue-heading"><span id="queue-count"></span><small>点击切换歌曲</small></div><div id="queue-list"></div></div>
     </div>
@@ -122,7 +122,7 @@
  <div id="album-empty" class="album-empty" hidden><svg aria-hidden="true"><use href="#i-album"/></svg><h3>第一张专辑，从这首歌开始。</h3><p>取一个名字，创建后会立即加入当前歌曲。</p></div>
  <div id="album-choices" class="album-choices"></div>
  <form class="new-album-form" id="new-album-form"><label for="new-album-name">快速新建专辑</label><div><input id="new-album-name" placeholder="例如：我的深夜电台" maxlength="60" required><button class="soft-button" type="submit"><svg aria-hidden="true"><use href="#i-plus"/></svg>创建并添加</button></div></form>
- <div class="dialog-footer"><small>保存在当前浏览器，与 Library 同步</small><button class="primary-button" id="save-collection">保存专辑选择</button></div>
+ <div class="dialog-footer"><small id="collection-storage">登录后可在创作空间查看已同步的专辑。</small><button class="primary-button" id="save-collection">保存专辑选择</button></div>
 </dialog>
 <div id="toast" class="toast glass" role="status" aria-live="polite"></div>
 </body></html>

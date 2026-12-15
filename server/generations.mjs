@@ -1,3 +1,5 @@
+import {studioSession,offerStudio,refreshStudio} from './colab-session.mjs';
+import {readAudio,saveAudio} from './generation-audio.mjs';
 import {speechCloneInput,speechReference,uploadSpeechReference} from './speech-clone.mjs';
 import {seedVCInput,seedVCSamples} from './seedvc.mjs';
 import {studioCoverInput,prepareStudioCover,studioCoverNodes} from './studio-cover.mjs';
@@ -15,7 +17,6 @@ export { MUSIC_PROVIDERS } from './music-routing.mjs';
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const invalid=message=>Object.assign(new Error(message),{input:true});
 const terminal=new Set(['succeeded','failed','unknown']);
-const MAX_AUDIO=32*1024*1024;
 export function musicInput(body) {
  if(!body||typeof body!=='object')throw invalid('请输入有效创作内容。');
  if(!WOOSH_AVAILABLE&&(body.type==='sounds'||['woosh-flow','woosh-vflow'].includes(body.model)))throw invalid('Woosh 音效生成暂不可用，请稍后再试。');
@@ -49,6 +50,11 @@ export function nodeInfoList(input) {
  if(['seedvc-speech','seedvc-song','cover-inference'].includes(input.model))return [...Object.entries(workflow.nodes).map(([field,[nodeId,fieldName]])=>({nodeId,fieldName,fieldValue:input[field]})),...(workflow.fixedNodes||[]).map(node=>({...node}))];
  if(['qwen-voice-clone','index-voice-clone'].includes(input.model))return [...Object.entries(workflow.nodes).map(([field,[nodeId,fieldName]])=>({nodeId,fieldName,fieldValue:input[field]})),...(input.model==='index-voice-clone'?[{nodeId:'15',fieldName:'emotion_mode',fieldValue:'vector'},{nodeId:'15',fieldName:'emotion_vector',fieldValue:JSON.stringify(input.emotionVector)}]:[])];
  if(input.model==='qwen-voice-design')return Object.entries(workflow.nodes).map(([field,[nodeId,fieldName]])=>({nodeId,fieldName,fieldValue:field==='speechText'?input.designText:input.styles}));
+ const values=musicFields(input);
+ return [...Object.entries(workflow.nodes).map(([field,[nodeId,fieldName]])=>({nodeId,fieldName,fieldValue:values[field]})),...(workflow.fixedNodes||[]).map(node=>({...node}))];
+}
+export function musicFields(input){
+ const workflow=MUSIC_WORKFLOWS[input.model];
  const explicit=Number.isInteger(input.requestedBpm),tempo=explicit?input.requestedBpm:input.bpm;
  const prompt=explicit?input.styles.replace(/\b\d+(?:\.\d+)?\s*bpm\b/gi,'').replace(/,\s*,/g,',').replace(/^[,\s]+|[,\s]+$/g,''):input.styles;
  const bpm=workflow.captionBpm&&(explicit||!/\b\d+(?:\.\d+)?\s*bpm\b/i.test(prompt))?`${tempo} BPM`:'';
@@ -56,13 +62,12 @@ export function nodeInfoList(input) {
  const base=input.instrumental||input.gender!=='auto'?prompt.split(',').filter(tag=>!/(?:\b(?:male|female|solo|lead|backing)\s+(?:vocals?|voice|singer)\b|\ba cappella\b|男声|女声|人声|演唱|清唱)/i.test(tag)).join(',').trim():prompt;
  const arrangement=input.model==='ace-step'?[]:[input.keyscale?`key of ${input.keyscale}`:'',input.timesignature?`${{2:'2/4',3:'3/4',4:'4/4',6:'6/8'}[input.timesignature]} time signature`:''];
  const styles=[base,bpm,...arrangement,input.instrumental?'instrumental, no vocals':input.gender==='female'?'female vocals':input.gender==='male'?'male vocals':''].filter(Boolean).join(', ');
- const values={styles,lyrics:input.instrumental?'':input.lyrics,duration:String(input.duration),language:input.language,keyscale:ACE_KEYSCALES.has(input.keyscale)?input.keyscale:'E minor',timesignature:ACE_TIMESIGNATURES.has(input.timesignature)?input.timesignature:'4',bpm:String(tempo)};
- return [...Object.entries(workflow.nodes).map(([field,[nodeId,fieldName]])=>({nodeId,fieldName,fieldValue:values[field]})),...(workflow.fixedNodes||[]).map(node=>({...node}))];
+ return {styles,lyrics:input.instrumental?'':input.lyrics,duration:String(input.duration),language:input.language,keyscale:ACE_KEYSCALES.has(input.keyscale)?input.keyscale:'E minor',timesignature:ACE_TIMESIGNATURES.has(input.timesignature)?input.timesignature:'4',bpm:String(tempo)};
 }
 function publicJob(row) {
  const input=JSON.parse(row.input);delete input.routingAttempts;delete input.provider;
  if(input.model==='cover-inference'&&row.status==='succeeded'&&input.lyricsArrangement?.status==='running'&&!(row.lease_until>Date.now()))input.lyricsArrangement={...input.lyricsArrangement,status:'failed',message:'上次歌词整理未完成，ASR 原文已保存，可以重试整理。'};
- return {id:row.id,published:!!row.published,taskId:row.task_id,status:row.status,input,assetId:row.asset_id,audioURL:row.asset_id?'/api/assets/'+row.asset_id:null,error:row.error,usage:row.usage?JSON.parse(row.usage):null,createdAt:row.created_at,updatedAt:row.updated_at};
+ return {id:row.id,published:!!row.published,taskId:row.provider==='colabstudio'?null:row.task_id,status:row.status,input,assetId:row.asset_id,audioURL:row.asset_id?'/api/assets/'+row.asset_id:null,error:row.error,usage:row.usage?JSON.parse(row.usage):null,createdAt:row.created_at,updatedAt:row.updated_at};
 }
 export async function nameCreation(input,env,fetcher=fetch) {
  if(['seedvc-speech','seedvc-song','cover-inference'].includes(input.model))return input;
@@ -97,16 +102,7 @@ async function audioBytes(fetcher,url,format='mp3') {
  const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.username||parsed.password)throw new Error('音频结果地址无效。');
  // Workers rejects redirect:'error'. Manual mode preserves the no-follow policy.
  const response=await fetcher(parsed.href,{signal:AbortSignal.timeout(25000),redirect:'manual'});
- if(!response.ok||!response.body)throw new Error('音频保存暂未完成，请稍后重试同步。');
- if(Number(response.headers.get('content-length'))>MAX_AUDIO)throw new Error('音频结果超过 32 MB 保存上限。');
- const reader=response.body.getReader(),chunks=[];let size=0;
- while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_AUDIO){await reader.cancel();throw new Error('音频结果超过 32 MB 保存上限。');}chunks.push(value);}
- if(size<3)throw new Error('生成结果为空音频。');
- const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
- const mp3=bytes[0]===0x49&&bytes[1]===0x44&&bytes[2]===0x33||bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0;
- const flac=bytes[0]===0x66&&bytes[1]===0x4c&&bytes[2]===0x61&&bytes[3]===0x43;
- if(format==='flac'?!flac:!mp3)throw new Error('此工作流返回的结果不是可识别的 '+format.toUpperCase()+'。');
- return bytes;
+ return readAudio(response,format);
 }
 export async function abcResult(results,workflow,fetcher=fetch) {
  // SaveText node 22 exports the generated ABC as a Markdown file.
@@ -129,6 +125,7 @@ export async function abcResult(results,workflow,fetcher=fetch) {
 }
 async function syncJob(row,env,fetcher,store,sql) {
  if(terminal.has(row.status)||!row.task_id)return row;
+ if(row.provider==='colabstudio')return refreshStudio(row,sql);
  const now=Date.now();
  const lock=await sql('UPDATE generations SET lease_until=?,checked_at=? WHERE id=? AND owner=? AND lease_until<? AND checked_at<? AND status NOT IN (?,?,?)',now+120000,now,row.id,row.owner,now,now-5000,'succeeded','failed','unknown').run();
  if(!lock.meta.changes)return row;
@@ -171,20 +168,8 @@ async function syncJob(row,env,fetcher,store,sql) {
    }else{
    const output=result.results?.find(r=>String(r.nodeId)===outputNode&&r.url)||(workflow.outputFormat?null:result.results?.find(r=>r.url&&(/audio|mp3/i.test(r.outputType||'')||/\.mp3(?:\?|$)/i.test(r.url))));
    if(!output)throw new Error('任务完成，但没有找到音频输出。');
-   const format=workflow.outputFormat||'mp3',mime=format==='flac'?'audio/flac':'audio/mpeg';
-   const id='music-'+row.id,objectKey=`users/${row.owner}/${id}`;
-   if(!await store.asset(row.owner,id)){
-    // Recover an interrupted upload before reserving bytes again.
-    const stale=await sql("SELECT * FROM assets WHERE owner=? AND id=? AND status='uploading'",row.owner,id).first();
-    if(stale){await env.BUCKET.delete(stale.object_key);await store.cancelAsset(row.owner,id);await store.release(row.owner,stale.bytes);}
-    const bytes=await audioBytes(fetcher,output.url,format);
-    if(!await store.reserve(row.owner,bytes.length))throw new Error('云端空间不足，歌曲已生成，请释放空间后重试同步。');
-    try{
-     await store.startAsset(row.owner,id,objectKey,input.title+'.'+format,mime,bytes.length,input.type==='speech'?'speech':'music');
-     await env.BUCKET.put(objectKey,bytes,{httpMetadata:{contentType:mime}});
-     await store.finishAsset(row.owner,id);
-    }catch(error){await env.BUCKET.delete(objectKey);await store.cancelAsset(row.owner,id);await store.release(row.owner,bytes.length);throw error;}
-   }
+   const format=workflow.outputFormat||'mp3';
+   const id=await saveAudio({env,store,sql,row,input,format,load:()=>audioBytes(fetcher,output.url,format)});
    await sql('UPDATE generations SET status=?,asset_id=?,error=NULL,usage=?,updated_at=? WHERE id=?','succeeded',id,JSON.stringify(usage),new Date().toISOString(),row.id).run();
    }
   }else if(['QUEUED','RUNNING'].includes(status)){
@@ -231,8 +216,10 @@ export async function handleGenerations(request,env,fetcher=fetch) {
     if(conversion){named.sourceName=conversion.source.referenceName;named.referenceName=conversion.reference.referenceName;if(named.autoTitle)named.title=(named.sourceName.replace(/\.[^.]+$/,'')+' · '+named.referenceName).slice(0,60);}
     if(inference){named.sourceName=inference.referenceName;named.title=(inference.referenceName.replace(/\.[^.]+$/,'')+' · 原曲解析').slice(0,60);}
     const planned=timing?{...named,...timing,duration:Math.max(limits.min,Math.min(limits.max,timing.duration)),routingAttempts:[]}:{...named,routingAttempts:[]};
-    const excluded=[];let accepted=false,lastError=null;
-    while(excluded.length<Object.keys(MUSIC_PROVIDERS).length){
+    const personal=studioSession(env,user.id,input.model);
+    const reservedStudio=personal?.ready && await offerStudio(sql,id,user.id,planned,personal);
+    const excluded=[];let accepted=!!reservedStudio,lastError=null;
+    while(!accepted&&excluded.length<Object.keys(MUSIC_PROVIDERS).length){
      const routes=rankMusicProviders(input.model,env,await routingStats(sql),excluded);
      if(!routes.length)break;
      const route=routes[0];excluded.push(route.id);
@@ -246,6 +233,9 @@ export async function handleGenerations(request,env,fetcher=fetch) {
       if(!result.data?.taskId)throw Object.assign(new Error(result.msg||'任务未被音乐服务接受。'),{rejected:result.code!==0&&result.code!==undefined});
       attempt.outcome='accepted';
       await sql('UPDATE generations SET task_id=?,status=?,input=?,error=NULL,updated_at=? WHERE id=?',String(result.data.taskId),String(result.data.taskStatus).toUpperCase()==='RUNNING'?'running':'queued',JSON.stringify(planned),new Date().toISOString(),id).run();
+      // Wake only after the first RunningHub job is confirmed. Never move that job.
+      const currentStudio=studioSession(env,user.id,input.model);
+      if(personal?.cold && currentStudio?.cold && personal.bridge===currentStudio.bridge)currentStudio.wake=true;
       accepted=true;break;
      }catch(error){
       if(!error.rejected){attempt.outcome='unknown';await sql('UPDATE generations SET input=? WHERE id=?',JSON.stringify(planned),id).run();throw error;}

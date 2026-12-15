@@ -8,7 +8,7 @@ export async function currentUser(){
 }
 export async function requireSignIn({returnTo=location.pathname+location.search+location.hash,beforeRedirect}={}){
  if(await currentUser())return true;
- await beforeRedirect?.();
- window.dispatchEvent(new CustomEvent('sanzo-before-sign-in'));
+ if(await beforeRedirect?.()===false)return false;
+ if(!window.dispatchEvent(new CustomEvent('sanzo-before-sign-in',{cancelable:true})))return false;
  location.assign(loginURL(returnTo));return false;
 }

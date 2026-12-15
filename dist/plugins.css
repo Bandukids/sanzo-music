@@ -1,0 +1,71 @@
+.plugins {
+  margin: 0 28px 0 var(--shell-offset);
+  max-width: 1080px;
+  padding: 38px 0 64px;
+  --plugin-text: #425b77;
+  --plugin-accent: #174f9c;
+  --plugin-field: rgba(240,247,255,.84);
+  --plugin-border: rgba(55,97,146,.21);
+}
+html[data-theme=dark] .plugins {
+  --plugin-text: #b6c9df;
+  --plugin-accent: #a2caff;
+  --plugin-field: rgba(6,17,33,.6);
+  --plugin-border: rgba(171,201,239,.2);
+}
+.plugins :is(h1,h2,h3,p) { margin:0; }
+.plugins h1 { font:800 clamp(28px,3.2vw,38px)/1.25 Manrope,'Noto Sans SC',sans-serif; letter-spacing:-.04em; margin:7px 0 9px; }
+.plugins h2 { font-size:19px; line-height:1.5; letter-spacing:-.02em; }
+.plugins h3 { font-size:16px; }
+.plugins p { color:var(--plugin-text); font-size:14px; line-height:1.7; margin-top:4px; }
+.plugin-kicker { color:var(--plugin-accent); font:800 11px/1.4 Manrope,sans-serif; letter-spacing:.19em; }
+.plugin-heading,.prompt-head,.command { display:flex; justify-content:space-between; align-items:center; gap:18px; }
+.plugin-heading { margin:0 4px 24px; }
+.plugin-heading p { font-size:15px; }
+.plugin-heading .signal { height:auto; width:24%; max-width:240px; color:var(--blue); flex:none; }
+.plugin-panel { padding:clamp(20px,2.3vw,30px); border-radius:24px; background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); }
+.agent-options { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin:14px 0 24px; border-bottom:1px solid var(--hairline); padding-bottom:24px; }
+.plugins button { display:inline-flex; align-items:center; justify-content:center; gap:8px; border-radius:12px; padding:11px 12px; min-height:44px; font-size:14px; font-weight:600; }
+.plugins button:not(.primary):hover { background:var(--strong); }
+.agent-options button { border:1px solid var(--plugin-border); padding:13px 5px; }
+.agent-options button[aria-pressed=true] { color:var(--plugin-accent); background:var(--soft-blue); border-color:var(--blue); box-shadow:inset 0 0 0 1px var(--blue); }
+.plugins button svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.plugins .copy { flex:none; color:var(--plugin-accent); }
+.plugins .primary { background:#245fbd; color:white; padding-inline:20px; min-width:170px; }
+.plugins .primary:hover { background:#184eaa; }
+html[data-theme=dark] .plugins .primary { background:#9dc7ff; color:#102441; }
+html[data-theme=dark] .plugins .primary:hover { background:#bddaff; }
+.plugins :is(summary,button,[tabindex]):focus-visible { outline:3px solid var(--plugin-accent); outline-offset:3px; }
+.command,.prompt-text { background:var(--plugin-field); border:1px solid var(--hairline); border-radius:14px; font-size:14px; line-height:1.85; overflow-wrap:anywhere; }
+.prompt-text { white-space:pre-wrap; padding:16px 20px; margin:15px 0 9px; }
+.plugins .plugin-note { font-size:13px; }
+.plugins details { border-top:1px solid var(--hairline); margin-top:19px; }
+.plugins summary { cursor:pointer; font-size:15px; padding:17px 0 2px; color:var(--plugin-accent); font-weight:600; }
+.plugins ol { padding-left:22px; margin:0; }
+.plugins li { padding-left:6px; margin-top:20px; }
+.plugins li::marker { color:var(--plugin-accent); font-weight:bold; }
+.plugins li a { text-decoration:underline; color:var(--plugin-accent); }
+.command { margin-top:12px; gap:6px; padding:6px 8px 6px 16px; }
+.command code { font:14px/1.65 Consolas,monospace; }
+.verify { margin-top:16px; }
+.copy-status:not(:empty) { position:fixed; bottom:28px; left:50%; transform:translateX(-50%); padding:12px 22px; border-radius:30px; background:var(--ink); color:var(--bg); font-size:14px; white-space:nowrap; z-index:10; }
+@media(max-width:940px) {
+  .agent-options { grid-template-columns:repeat(3,1fr); }
+}
+@media(max-width:780px) {
+  .app-shell[data-page=plugins] .explore-header { background:var(--bg); border:1px solid var(--hairline); border-radius:16px; }
+  .plugins { margin:0 14px; padding:24px 0 40px; }
+  .plugin-heading { margin-bottom:18px; }
+  .plugin-heading .signal { display:none; }
+}
+@media(max-width:620px) {
+  .plugin-panel { padding:18px 15px; border-radius:20px; }
+  .agent-options { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:18px; margin:12px 0 18px; }
+  .agent-options button { flex:1 1 116px; padding:10px 6px; font-size:13px; }
+  .prompt-head,.verify .command { align-items:stretch; flex-direction:column; gap:12px; }
+  .prompt-text { padding:12px; max-height:225px; overflow:auto; }
+  .verify .command { padding:12px; gap:4px; }
+  .plugins ol { padding-left:17px; }
+  .command { padding:8px; flex-wrap:wrap; }
+  .command .copy { margin-left:auto; }
+}

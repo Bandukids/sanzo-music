@@ -120,6 +120,7 @@ export function createOperations(env) {
   await record({category:adminDenied?'admin':'request',action:adminDenied?'access_denied':area+'_'+(sync?'sync':method.toLowerCase()),actorId,requestId,resourceId:/\/[a-f0-9-]{36}(?:\/|$)/.exec(path)?.[0].split('/')[1],level:status>=500?'error':status>=400?'warn':'info',status,code,durationMs:Math.round(performance.now()-started),coalesce:failed||area==='state',message:adminDenied?'非管理员尝试访问后台管理。':names[area]+(failed?'请求未完成，HTTP '+status:'操作完成。')});
  }
  async function backupStatus() {
+  if(DB.cloud)return {status:'unavailable',message:'云端 SQLite 数据库，请在 Cloudflare 查看恢复点。'};
   async function read(name){try{const file=resolve(env.BACKUP_STATUS_DIR,name),info=await stat(file);if(info.size>131072)throw Error('Too large');return JSON.parse(await readFile(file,'utf8'));}catch(error){if(error.code==='ENOENT')return null;throw error;}}
   try {
    let schedule,latest,publishedAt=null;
@@ -139,9 +140,10 @@ export function createOperations(env) {
   if(healthPending)return healthPending;
   healthPending=(async()=>{
    let database={status:'ok'},nas={status:'ok',message:'媒体存储可用。'};
-   try{await DB.prepare('SELECT 1').first();const info=await stat(DB.filename);database.bytes=info.size;const wal=await stat(DB.filename+'-wal').catch(()=>null);database.walBytes=wal?.size||0;}catch{database={status:'error',message:'数据库检查失败。'};}
-   try{await env.BUCKET.check();}catch{nas={status:'error',message:'NAS 不可用，上传和生成会被阻止；请检查挂载与网络。'};}
-   healthCache={checkedAt:new Date().toISOString(),application:{status:'ok',startedAt:runtime.startedAt,uptimeSeconds:Math.round(process.uptime()),memoryBytes:process.memoryUsage().rss},database,nas};healthUntil=Date.now()+10000;
+   try{await DB.prepare('SELECT 1').first();if(DB.cloud){database.bytes=DB.databaseSize;}else{const info=await stat(DB.filename);database.bytes=info.size;const wal=await stat(DB.filename+'-wal').catch(()=>null);database.walBytes=wal?.size||0;}}catch{database={status:'error',message:'数据库检查失败。'};}
+   try{await env.BUCKET.check();if(env.BUCKET.backend==='google-drive')nas.message='Google Drive 媒体库可用。';}
+   catch{nas={status:'error',message:env.BUCKET.backend==='google-drive'?'Google Drive 不可用，请检查媒体库授权和网络。':'NAS 不可用，上传和生成会被阻止；请检查挂载与网络。'};}
+   healthCache={checkedAt:new Date().toISOString(),application:{status:'ok',startedAt:runtime.startedAt,uptimeSeconds:DB.cloud?Math.round((Date.now()-Date.parse(runtime.startedAt))/1000):Math.round(process.uptime()),memoryBytes:DB.cloud?null:process.memoryUsage().rss},database,nas};healthUntil=Date.now()+10000;
    return {...healthCache,sync:{...runtime.sync},backup:await backupStatus(),auditError:runtime.lastAuditError};
   })().finally(()=>{healthPending=null;});
   return healthPending;

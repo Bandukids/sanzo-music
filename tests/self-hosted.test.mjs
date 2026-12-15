@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {once} from 'node:events';
 import http from 'node:http';
+import {gunzipSync} from 'node:zlib';
 import {initializeMedia,FileBucket} from '../server/file-bucket.mjs';
 import {selfHostedStorage} from '../server/self-hosted-storage.mjs';
 import {DataStore} from '../server/data-store.mjs';
@@ -101,11 +102,104 @@ test('backup restores accounts, media and quota; rejects tampering and nonempty 
  const manifest=JSON.parse(await readFile(root+'/snapshot/manifest.json','utf8'));const bucket=new FileBucket(root+'/snapshot/media',manifest.storageId);await writeFile(bucket.paths(manifest.assets[0].object_key).file,'xxxx');await assert.rejects(restoreStorage(root+'/snapshot',{dataDir:root+'/bad-db',mediaRoot:root+'/bad-media'}),/校验失败/);
 });
 
+async function serve(t,env,root=resolve('dist')){
+ const app=createApp(env,{origin:'https://sanzo.test',root});app.listen(0,'127.0.0.1');await once(app,'listening');t.after(()=>new Promise(r=>{app.close(r);app.closeAllConnections();}));
+ const base='http://127.0.0.1:'+app.address().port;
+ return (path,options={})=>new Promise((resolve,reject)=>{
+  const req=http.request(base+path,{method:options.method||'GET',headers:{Host:'sanzo.test',...options.headers}},res=>{
+   const chunks=[];res.on('data',c=>chunks.push(c));
+   res.on('end',()=>resolve(new Response(res.statusCode===304?null:Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));
+  });
+  req.on('error',reject);req.end(options.body);
+ });
+}
+
+test('public text avoids session lookups and gzip respects validators, HEAD, ranges and updates',async t=>{
+ const {root,env}=await fixture(t),directory=resolve(root,'text');
+ await mkdir(directory);
+ const file=resolve(directory,'app.js'),content='export const label="'+('春天'.repeat(500))+'";';
+ await writeFile(file,content);
+ const call=await serve(t,{...env,DB:{prepare(){throw Error('static file queried the database');}}},directory);
+ const headers={'Accept-Encoding':'br, gzip;q=0.7',Cookie:'sanzo_session='+'a'.repeat(43)};
+ const first=await call('/app.js',{headers});
+ assert.equal(first.status,200);
+ assert.equal(first.headers.get('Vary'),'Accept-Encoding');
+ assert.equal(first.headers.get('Content-Encoding'),'gzip');
+ const compressed=Buffer.from(await first.arrayBuffer());
+ assert.equal(gunzipSync(compressed).toString(),content);
+ assert.equal(compressed.length,Number(first.headers.get('Content-Length')));
+ const head=await call('/app.js',{method:'HEAD',headers});
+ assert.equal(Number(head.headers.get('Content-Length')),compressed.length);
+ assert.equal(await head.text(),'');
+ const etag=first.headers.get('ETag');
+ const cached=await call('/app.js',{headers:{...headers,'If-None-Match':etag}});
+ assert.equal(cached.status,304);
+ assert.equal(cached.headers.get('Vary'),'Accept-Encoding');
+ const plain=await call('/app.js',{headers:{'Accept-Encoding':'gzip;q=0, identity'}});
+ assert.equal(plain.headers.get('Content-Encoding'),null);
+ assert.equal(await plain.text(),content);
+ const range=await call('/app.js',{headers:{...headers,Range:'bytes=0-5'}});
+ assert.equal(range.status,206);
+ assert.equal(range.headers.get('Content-Encoding'),null);
+ assert.equal(await range.text(),'export');
+ await writeFile(file,content+'\n// new');
+ const updated=await call('/app.js',{headers:{...headers,'If-None-Match':etag}});
+ assert.notEqual(updated.headers.get('ETag'),etag);
+ assert.equal(gunzipSync(await updated.arrayBuffer()).toString(),content+'\n// new');
+});
+
+test('form-only saves enforce account, revision and total size and leave collections intact',async t=>{
+ const {env}=await fixture(t);
+ const owner=await enrolled(env,'edits@example.test');
+ const store=new DataStore(env.DB);
+ const data={drafts:[{id:'song',lyrics:'a'.repeat(900000)}],albums:[{id:'album',tracks:['song']}],liked:['song']};
+ await store.save(owner,'workspace',data,0);
+ const path='/api/state/workspace';
+ const patch=(body,account=owner,headers={})=>library(env,owner,path,{method:'PATCH',headers:{
+  'Content-Type':'application/json','X-Sanzo-Account':encodeURIComponent(account),...headers},body:JSON.stringify(body)});
+ const body={revision:1,form:{lyrics:'一句歌词'}};
+ assert.equal((await (await library(env,owner,path)).json()).supportsFormPatch,true);
+ assert.equal((await patch(body,'other')).status,412);
+ assert.equal((await patch(body,'')).status,412);
+ assert.equal((await patch(body,owner,{origin:'https://other.test'})).status,403);
+ assert.equal((await patch({...body,drafts:[]})).status,400);
+ assert.equal((await patch({...body,form:[]})).status,400);
+ assert.equal((await patch({...body,form:{lyrics:'歌'.repeat(201000)}})).status,413);
+ assert.equal((await patch(body)).status,200);
+ const check=(revision,account=owner)=>library(env,owner,path,{headers:{'X-Sanzo-Account':encodeURIComponent(account),'X-Sanzo-Revision':String(revision)}});
+ assert.equal((await check(2,'other')).status,412);
+ assert.deepEqual(await (await check(2)).json(),{unchanged:true,revision:2});
+ assert.deepEqual((await (await check(1)).json()).data.form,body.form);
+ const stale=await patch({...body,form:{lyrics:'overwrite'}});
+ assert.equal(stale.status,409);
+ const current=(await stale.json()).current;
+ assert.equal(current.revision,2);
+ assert.deepEqual(current.data,{...data,form:body.form});
+});
+
+test('static files revalidate, changed files refresh, and partial reads retain their byte range',async t=>{
+ const {root,env}=await fixture(t),directory=resolve(root,'static');
+ await mkdir(directory);const file=resolve(directory,'sample.mp3');await writeFile(file,'abcdef');
+ const call=await serve(t,env,directory);
+ const first=await call('/sample.mp3'),tag=first.headers.get('etag');
+ assert.equal(first.status,200);assert.equal(await first.text(),'abcdef');assert.match(tag,/^W\//);
+ for(const method of ['GET','HEAD']){
+  const cached=await call('/sample.mp3',{method,headers:{'If-None-Match':'"old", '+tag.slice(2)}});
+  assert.equal(cached.status,304);assert.equal(cached.headers.get('etag'),tag);assert.equal(await cached.text(),'');
+ }
+ const part=await call('/sample.mp3',{headers:{Range:'bytes=1-2'}});
+ assert.equal(part.status,206);assert.equal(part.headers.get('content-range'),'bytes 1-2/6');assert.equal(await part.text(),'bc');
+ const full=await call('/sample.mp3',{headers:{Range:'bytes=1-2','If-Range':tag}});
+ assert.equal(full.status,200);assert.equal(await full.text(),'abcdef');
+ await writeFile(file,'updated audio');
+ const changed=await call('/sample.mp3',{headers:{'If-None-Match':tag}});
+ assert.equal(changed.status,200);assert.notEqual(changed.headers.get('etag'),tag);assert.equal(await changed.text(),'updated audio');
+ assert.equal((await call('/admin/',{headers:{'If-None-Match':'*'}})).status,302);
+});
+
 test('HTTP login, forged identity rejection, admin authorization, HTTPS origin and offline generation gate',async t=>{
  const {env,media}=await fixture(t);const admin=await enrolled(env,'admin@example.test','admin'),user=await enrolled(env,'member@example.test');const cookie=await login(env,'admin@example.test'),memberCookie=await login(env,'member@example.test');
- const app=createApp(env,{origin:'https://sanzo.test',root:resolve('dist')});app.listen(0,'127.0.0.1');await once(app,'listening');t.after(()=>new Promise(r=>{app.close(r);app.closeAllConnections();}));
- const base='http://127.0.0.1:'+app.address().port;
- const call=(path,options={})=>new Promise((resolve,reject)=>{const req=http.request(base+path,{method:options.method||'GET',headers:{Host:'sanzo.test',...options.headers}},res=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));});req.on('error',reject);req.end(options.body);});
+ const call=await serve(t,env);
  for(const path of ['/','/explore/','/create/','/studio/','/training/','/login/'])assert.equal((await call(path)).status,200,path);
  assert.equal((await call('/account/')).status,302);assert.equal((await call('/admin/')).status,302);
  for(const path of ['/api/assistant','/api/generations','/api/covers','/api/releases/'+crypto.randomUUID()])assert.equal((await call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401,path);

@@ -11,7 +11,15 @@ export class DataStore {
   return profile;
  }
  async rename(id, name) { await this.statement('UPDATE users SET name=?,updated_at=? WHERE id=?',name,new Date().toISOString(),id).run(); }
- async document(owner, namespace) { const r=await this.statement('SELECT data,revision,updated_at FROM documents WHERE owner=? AND namespace=?',owner,namespace).first();return r?{data:JSON.parse(r.data),revision:r.revision,updatedAt:r.updated_at}:{data:null,revision:0}; }
+ async document(owner, namespace, knownRevision) {
+  // A single read checks the revision and returns the body only when needed.
+  const r=knownRevision===undefined
+   ? await this.statement('SELECT data,revision,updated_at FROM documents WHERE owner=? AND namespace=?',owner,namespace).first()
+   : await this.statement('SELECT CASE WHEN revision=? THEN NULL ELSE data END AS data,revision,updated_at FROM documents WHERE owner=? AND namespace=?',knownRevision,owner,namespace).first();
+  if(!r)return {data:null,revision:0};
+  if(r.revision===knownRevision)return {unchanged:true,revision:r.revision};
+  return {data:JSON.parse(r.data),revision:r.revision,updatedAt:r.updated_at};
+ }
  async save(owner, namespace, data, revision) {
   const result=revision===0
    ? await this.statement('INSERT INTO documents (owner,namespace,data,revision,updated_at) VALUES (?,?,?,1,?) ON CONFLICT(owner,namespace) DO NOTHING',owner,namespace,JSON.stringify(data),new Date().toISOString()).run()

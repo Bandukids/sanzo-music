@@ -44,7 +44,11 @@ export async function handleLibrary(request,env) {
  }
  if(!env.DB)return failure('云端存储暂不可用，请稍后重试。',503,'STORAGE');
  try {
-  const store=new DataStore(env.DB),profile=await store.profile(user);
+  const store=new DataStore(env.DB);
+  // Audio players issue several range reads per track. Owner-scoped media
+  // reads require no profile writes, quota lookup or account creation.
+  const mediaRead=(method==='GET'||method==='HEAD')&&url.pathname.startsWith('/api/assets/');
+  const profile=mediaRead?null:await store.profile(user);
   if(url.pathname==='/api/account'){
    if(method==='GET')return json({profile:{id:profile.id,email:profile.email,name:profile.name,createdAt:profile.created_at},storage:{used:profile.bytes,limit:profile.quota??STORAGE_LIMIT},local:env.LOCAL_PREVIEW===true,selfHosted:env.SELF_HOSTED===true});
    if(method==='PUT'){const body=await readJSON(request);if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>60)return failure('昵称需为 1–60 个字符。');await store.rename(user.id,body.name.trim());return json({name:body.name.trim()});}
@@ -52,7 +56,36 @@ export async function handleLibrary(request,env) {
   }
   const state=/^\/api\/state\/([a-z]+)$/.exec(url.pathname);
   if(state&&namespaces.has(state[1])){
-   if(method==='GET')return json(await store.document(user.id,state[1]));
+   const expected=request.headers.get('X-Sanzo-Account');
+   if(expected&&expected!==encodeURIComponent(user.id))return failure('登录账号已切换，请刷新后继续。',412,'ACCOUNT_CHANGED');
+   if(method==='GET'){
+    const workspace=state[1]==='workspace';
+    const known=Number(request.headers.get('X-Sanzo-Revision'));
+    const revision=workspace&&expected&&Number.isSafeInteger(known)&&known>0?known:undefined;
+    const document=await store.document(user.id,state[1],revision);
+    if(document.unchanged)return json(document);
+    return json({...document,ownerId:user.id,...(workspace?{supportsFormPatch:true}:{})});
+   }
+   if(method==='PATCH'&&state[1]==='workspace'){
+    // Limit the operation to the editor form. A revision is meaningful only
+    // for the account that loaded it, even when two accounts have the same revision.
+    if(!expected)return failure('请刷新页面后再保存。',412,'ACCOUNT_CHANGED');
+    const body=await readJSON(request);
+    if(!Number.isSafeInteger(body?.revision)||body.revision<1||!body.form||
+       !validData('workspace',{form:body.form})||Object.keys(body).some(k=>k!=='form'&&k!=='revision')){
+     return failure('表单保存内容格式不正确。');
+    }
+    const current=await store.document(user.id,'workspace');
+    const conflict=latest=>json({error:{code:'CONFLICT',message:'另一页面更新了内容，请合并后重试。'},current:latest},409);
+    if(current.revision!==body.revision)return conflict(current);
+    const data={...current.data,form:body.form};
+    if(!validData('workspace',data))return failure('保存内容格式不正确。');
+    // Keep the same UTF-8 size limit and compare-and-swap as a full write.
+    if(new TextEncoder().encode(JSON.stringify({data,revision:body.revision})).length>1500000)
+     return failure('内容过大，请减少作品数量后重试。',413);
+    if(!await store.save(user.id,'workspace',data,body.revision))return conflict(await store.document(user.id,'workspace'));
+    return json({revision:body.revision+1});
+   }
    if(method==='PUT'){
     const body=await readJSON(request);
     if(!Number.isSafeInteger(body.revision)||body.revision<0||!validData(state[1],body.data))return failure('保存内容格式不正确。');
@@ -128,7 +161,7 @@ export async function handleLibrary(request,env) {
     try {
      await store.startAsset(user.id,id,key,name,types[ext],bytes,kind);started=true;
      const payload=isABC?abcPayload:env.LOCAL_PREVIEW===true?await request.arrayBuffer():request.body;
-     const written=await env.BUCKET.put(key,payload,{httpMetadata:{contentType:types[ext]}});
+     const written=await env.BUCKET.put(key,payload,{httpMetadata:{contentType:types[ext]},...(env.BUCKET.backend==='google-drive'?{size:bytes,name}:{})});
      if(written.size!==bytes)throw Error('Audio size did not match');
      await store.finishAsset(user.id,id);return json({id,bytes},201);
     }catch(error){try{await env.BUCKET.delete(key);}catch{throw error;}if(started)await store.cancelAsset(user.id,id);await store.release(user.id,bytes);throw error;}

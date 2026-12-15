@@ -31,7 +31,7 @@ export class Client {
       if (this.signal?.aborted) throw new CliError('已取消。', {code: 'CANCELLED', exitCode: 130});
       throw new CliError(timeoutSignal.aborted ? '请求超时；提交结果可能已被服务端接收，请使用原 request-key 查询或重试。' : '无法连接 sanzomusic.com，请检查网络或稍后重试。', {code: timeoutSignal.aborted ? 'TIMEOUT' : 'NETWORK', exitCode: timeoutSignal.aborted ? 6 : 1});
     }
-    if (response.status >= 300 && response.status < 400) throw new CliError('sanzomusic.com 返回了跳转，请重新运行 sanzo auth login 登录。', {code: 'REDIRECT', exitCode: 3, status: response.status});
+    if (response.status >= 300 && response.status < 400) throw new CliError('sanzomusic.com 返回了跳转，请重新运行 sanzo login 登录。', {code: 'REDIRECT', exitCode: 3, status: response.status});
     if (raw && response.ok) return response;
     let result;
     try { result = await response.json(); } catch {

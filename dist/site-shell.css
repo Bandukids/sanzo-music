@@ -55,3 +55,36 @@ body.app-shell.motion-paused .explore-main .explore-search-slot .search-box{tran
 
 .training-status{display:inline-block;white-space:nowrap;font-size:9px;font-weight:400;line-height:1.5;border:1px solid #daab7540;background:#dca46f12;color:inherit;border-radius:5px;padding:2px 4px}.sidebar-link .training-status{margin-left:auto;opacity:.75}
 .sidebar-materials{position:relative}.sidebar-materials>.sidebar-link{padding-right:48px}.sidebar-material-trash{position:absolute;right:9px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:29px;height:29px;border:1px solid transparent;border-radius:9px;color:var(--muted)}.sidebar-material-trash svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.sidebar-material-trash:hover,.sidebar-material-trash.drop-ready{color:var(--orange);background:var(--field);border-color:var(--hairline)}body[data-sidebar-collapsed=true] .sidebar-material-trash{display:none}
+
+/* Keep secondary text readable on both the blue and peach glass surfaces. */
+html[data-theme=light] {
+  --shell-muted: #38516b;
+  --muted: var(--shell-muted);
+  --blue: #16518d;
+  --accent-ink: #8a411c;
+}
+html[data-theme=light] :is(.sidebar-footer small, .sidebar-link .training-status, .lyric-expand, .listening-dock .lyric-heading) {
+  opacity: 1;
+}
+html[data-theme=light] h1>span { color: #a44819; }
+html[data-theme=light] .theme-toggle { color: var(--shell-muted); }
+html[data-theme=light] :is(.studio-tools button[data-studio-tool=cover], .studio-plan-status, .studio-analysis-status>span, .service-paused strong) {
+  color: var(--accent-ink);
+}
+
+/* The top of a cover may contain a bright sky or artwork behind the labels. */
+html[data-theme=light] :is(.song-art, .album-art)::after {
+  background: linear-gradient(180deg, #06152eb8, #06152e80 16%, transparent 36%, #000f28b8);
+}
+html[data-theme=light] .art-duration { background: #06152eb8; }
+html[data-theme=light] .album-art>small { color: #fff; }
+@media (max-width: 780px) {
+  html[data-theme=light] .app-shell :is(.explore-header, .workspace-header) { background: #f0f7ffde; }
+}
+/* Keep all navigation and account controls reachable on shorter screens. */
+.app-shell .app-sidebar { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+@media(max-height:760px) {
+  .app-sidebar .sidebar-nav { gap:6px; }
+  .app-sidebar .sidebar-link { padding-block:11px; }
+  .app-sidebar .sidebar-footer { padding-top:12px; }
+}

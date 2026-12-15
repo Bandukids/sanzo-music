@@ -17,7 +17,14 @@ export async function backupStorage(env,target){
   const assets=(await env.DB.prepare("SELECT owner,id,object_key,bytes FROM assets WHERE status='ready' ORDER BY owner,id").all()).results;
   const entries=[];const media=resolve(target,'media');await mkdir(media,{mode:0o700});await writeFile(resolve(media,'.sanzo-storage-id'),env.BUCKET.marker+'\n',{mode:0o600});
   for(const asset of assets){const object=await env.BUCKET.head(asset.object_key);if(!object||object.size!==asset.bytes)throw Error('素材缺失或大小不匹配，备份未完成：'+asset.id);
-   const from=env.BUCKET.paths(asset.object_key),to=new FileBucket(media,env.BUCKET.marker).paths(asset.object_key);await mkdir(dirname(to.file),{recursive:true,mode:0o700});await copyFile(from.file,to.file);await copyFile(from.meta,to.meta);
+   const destination=new FileBucket(media,env.BUCKET.marker),to=destination.paths(asset.object_key);
+   if(env.BUCKET.backend==='google-drive'){
+    const remote=await env.BUCKET.get(asset.object_key);
+    if(!remote)throw Error('云端素材缺失，备份未完成。');
+    await destination.put(asset.object_key,remote.body,{httpMetadata:object.httpMetadata});
+   }else{
+    const from=env.BUCKET.paths(asset.object_key);await mkdir(dirname(to.file),{recursive:true,mode:0o700});await copyFile(from.file,to.file);await copyFile(from.meta,to.meta);
+   }
    const checksum=await digest(to.file);if(checksum!==object.etag)throw Error('素材校验失败：'+asset.id);entries.push({...asset,sha256:checksum});
   }
   reader=new DatabaseSync(env.DB.filename,{readOnly:true});await backup(reader,resolve(staging,'sanzo.sqlite'));reader.close();reader=null;

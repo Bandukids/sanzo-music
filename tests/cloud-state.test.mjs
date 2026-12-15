@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 function setup({fail=false,guest=false}={}){
  const handlers={},requests=[],navigations=[];
- const source=fs.readFileSync(new URL('../dist/cloud-state.js',import.meta.url),'utf8').replace(/^import .*\n/gm,'').replace(/export /g,'');
+ const source=fs.readFileSync(new URL('../dist/cloud-state.js',import.meta.url),'utf8').replace(/^import .*\r?\n/gm,'').replace(/export /g,'');
  const context=vm.createContext({URL,JSON,Map,Promise,Error,BroadcastChannel:undefined,CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail;}},setTimeout:()=>1,clearTimeout:()=>{},mergeState:(base,local)=>local,
   window:{addEventListener:(type,fn)=>handlers[type]=fn,dispatchEvent:()=>{}},
   document:{addEventListener:(type,fn)=>handlers[type]=fn,querySelector:()=>null,activeElement:null},

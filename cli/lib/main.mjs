@@ -4,7 +4,7 @@ import {CliError} from './errors.mjs';
 import {SITE_ORIGIN, configPath, readConfig, validateCookie} from './config.mjs';
 import {createCommands} from './commands.mjs';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.5.0';
 const globalOptions = {
   help: {type: 'boolean', short: 'h', description: '显示帮助'},
   version: {type: 'boolean', short: 'v', description: '显示版本'},
@@ -13,7 +13,7 @@ const globalOptions = {
 };
 
 export function help(commands, command, prefix = '') {
-  let text = command ? `sanzo ${command.path} ${command.usage}\n${command.description}\n` : `SANZO Music CLI ${VERSION}\n网站：${SITE_ORIGIN}\n用法：sanzo <命令> [选项]\n安装后直接使用，首次登录：sanzo auth login --email 你的邮箱\n`;
+  let text = command ? `sanzo ${command.path} ${command.usage}\n${command.description}\n` : `SANZO Music CLI ${VERSION}\n网站：${SITE_ORIGIN}\n用法：sanzo <命令> [选项]\n安装后直接使用，首次登录：sanzo login；新用户：sanzo signup\n`;
   if (!command) {
     text += '\n命令：\n';
     for (const item of commands.filter(c => !prefix || c.path.startsWith(prefix + ' ') || c.path === prefix)) text += `  ${item.path.padEnd(23)} ${item.description}\n`;
@@ -51,12 +51,18 @@ export async function run(argv, {env = process.env, stdin = process.stdin, stdou
     const positionalUsage = command.usage.split(' --')[0];
     const count = (positionalUsage.startsWith('--') ? [] : positionalUsage.match(/<[^>]+>/g) || []).length;
     if (args.length !== count) throw new CliError(`用法：sanzo ${command.path} ${command.usage}`);
+    if (command.path === 'plugin config' || command.path === 'mcp') {
+      const {pluginConfig, serve} = await import('./mcp.mjs');
+      if (command.path === 'plugin config') stdout.write(pluginConfig(args[0]) + '\n');
+      else await serve({env, stdin, stdout, fetchImpl, signal, timeout: options.timeout, version: VERSION});
+      return 0;
+    }
     const path = configPath(env);
-    const replacingSession = ['auth login','auth import-cookie','auth accept'].includes(command.path);
+    const replacingSession = ['login','signup','auth login','auth import-cookie','auth accept'].includes(command.path);
     const config = replacingSession ? {} : await readConfig(path);
     const cookie = env.SANZO_COOKIE || config.cookie;
     const client = new Client({cookie: cookie ? validateCookie(cookie) : undefined, timeout: options.timeout, fetchImpl, signal});
-    const result = await command.handler({options, args, command, configPath: path, config, url: SITE_ORIGIN, client, stdin, stdout, stderr, signal, sleepImpl,
+    const result = await command.handler({options, args, command, studioKey: env.SANZO_COLABSTUDIO_KEY, configPath: path, config, url: SITE_ORIGIN, client, stdin, stdout, stderr, signal, sleepImpl,
       progress: message => { if (!options.json) stderr.write(message + '\n'); }});
     stdout.write(JSON.stringify(result ?? {ok: true}, null, options.json ? 0 : 2) + '\n');
     return 0;

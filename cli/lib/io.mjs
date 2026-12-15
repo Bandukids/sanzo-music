@@ -4,6 +4,7 @@ import {dirname, resolve} from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {randomUUID} from 'node:crypto';
+import {createInterface} from 'node:readline/promises';
 import {StringDecoder} from 'node:string_decoder';
 import {CliError, required} from './errors.mjs';
 
@@ -23,6 +24,8 @@ export async function stdinText(ctx) {
 
 export async function textInput(value, ctx) {
   required(value, '文本或 @文件');
+  // Plugin arguments are plain text. Only a terminal user can opt into file or stdin expansion.
+  if (ctx.literalText) return value;
   if (value === '-') return stdinText(ctx);
   return value.startsWith('@') ? readFile(value.slice(1), 'utf8') : value;
 }
@@ -32,13 +35,22 @@ export async function jsonInput(value, ctx) {
   try { return JSON.parse(text); } catch { throw new CliError('JSON 格式无效。'); }
 }
 
-export async function secret(ctx, fromStdin) {
+export async function accountEmail(ctx) {
+  if (ctx.options.email) return ctx.options.email.trim();
+  if (!ctx.stdin.isTTY || ctx.options['password-stdin']) throw new CliError('非交互模式请使用 --email 指定邮箱。');
+  const prompt = createInterface({input: ctx.stdin, output: ctx.stderr});
+  try {
+    return required((await prompt.question('账号邮箱：', {signal: ctx.signal})).trim(), '账号邮箱');
+  } finally { prompt.close(); }
+}
+
+export async function secret(ctx, fromStdin, label='密码') {
   if (fromStdin) {
     // Remove only the line ending: spaces can be part of a password.
     return (await stdinText(ctx)).replace(/\r?\n$/, '');
   }
-  if (!ctx.stdin.isTTY || !ctx.stdin.setRawMode) throw new CliError('非交互登录请使用 --password-stdin。');
-  ctx.stderr.write('密码：');
+  if (!ctx.stdin.isTTY || !ctx.stdin.setRawMode) throw new CliError(label==='密码'?'非交互登录请使用 --password-stdin。':'请使用 --key-stdin 提供网关密钥。');
+  ctx.stderr.write(label+'：');
   const rawBefore = ctx.stdin.isRaw;
   ctx.stdin.setRawMode(true);
   ctx.stdin.resume();

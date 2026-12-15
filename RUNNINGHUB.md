@@ -43,3 +43,21 @@ ABC 页面沿用 YUE2 的同一对应用（国内 `2101473616566243329`，国际
 结果同步读取节点 22 的 MD 文件，提取 ABC 文本并保存到任务数据库，同时把节点 7 的 MP3 转存至私有对象存储。双输出保存完成才标记成功；同步失败可重试查询，不重新提交生成任务。不会读取节点 23 的显示内容。仅接受上游鉴权结果中的 HTTPS 地址，下载不跟随重定向，ABC 限制为 50000 字符。
 
 固定 ABC 工作区独立于自定义工作区，不计入 20 个自定义额度。作品支持播放、下载 MP3、MD、ABC，以及本地简谱 / 五线谱预览与 SVG 下载；转换后的谱式可单独保留。简谱展示首个有旋律的声部，多声部完整编排使用五线谱预览。
+
+## 可选的个人算力
+
+CLI 0.5.0 的[连接步骤](cli/README.md#个人-colabstudio-创作会话)需要管理员本人主动开启。ColabStudio 使用现有的本机 v1 网关。SANZO 不持有网关地址或密钥，也不接收通用工作流 JSON。
+
+| SANZO 模型 | ColabStudio 工作流 | 主要输入 |
+| --- | --- | --- |
+| ACE-Step 1.5 XL | `ace-step-15-xl` | 节点 94 的曲风、歌词、BPM、语言、拍号、调式与时长，节点 98 同步时长 |
+| YuE2 歌曲 | `yue2-text2music` | 节点 33:36 和 33:37 的曲风与歌词，33:25 的时长，10 输出 MP3 |
+| MiniMax Music 3 | `minimax-music-3` | 节点 37:13 的描述、歌词和时长 |
+
+在其他机器上可导入 [ACE-Step API 工作流](docs/ace-step-15-xl.json)，设置标识为 `ace-step-15-xl`。模型文件从 [Comfy-Org 权重库](https://huggingface.co/Comfy-Org/ace_step_1.5_ComfyUI_files/tree/main/split_files) 获取，分别放入 ComfyUI 的 `diffusion_models`、`text_encoders` 和 `vae` 目录。
+
+ACE-Step 工作流基于 [ComfyUI 官方 XL Base 模板](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/audio_ace_step1_5_xl_base.json)，节点和文件名需与模板一致。ColabStudio 在任务准备时检查和下载依赖。模型就绪情况、显存与运行结果以本机任务记录为准。ABC、翻唱、语音等其余任务保持原路由。
+
+CLI 每 5 秒主动连接 SANZO。网关在线状态最多保留 18 秒，站点重启后由下一次连接恢复。只有当前管理员本人的新歌有资格分流。服务端使用条件更新限制一个在途任务，领取后固定渠道，向本机提交时使用生成记录 ID 作为幂等标识。无回执不自动重投。未领取任务约 45 秒后可标记失败，已领取但长期未确认的任务约 55 分钟后进入待核对状态。断线时请先查看本机作品库。
+
+本机生成会把歌曲描述、歌词与编排参数交给本人运行的 ColabStudio。CLI 只按返回的文件 ID 从本机读取 MP3，回传后沿用站点的账户容量和 Google Drive 存储。ColabStudio 本身可能在本机作品库保留副本，删除云端作品不会删除该副本。
