@@ -225,6 +225,10 @@ export function createCommands() {
   add('health', '', '检查 sanzomusic.com 服务状态', {}, c => c.client.request('/healthz', {authenticated: false}));
   add('account show', '', '查看网站账号和容量', {}, c => c.client.request('/api/account'));
   add('account rename', '<name>', '修改账号昵称', {}, c => c.client.request('/api/account', {method: 'PUT', data: {name: c.args[0]}}));
+  const studio = ctx => import('./colab.mjs').then(m => m.colabSession(ctx));
+  const keyInput = {'key-stdin':boolean('从标准输入读取本机网关密钥')};
+  add('colab check', '', '检查本机音乐工作流，不唤醒 GPU', keyInput, studio);
+  add('colab start', '', '开启个人创作会话，首单后可唤醒 GPU 并消耗计算单元', {...keyInput,minutes:string('接收新歌 1–120 分钟，默认 30')}, studio);
   add('mcp', '', '启动 Agent 插件（MCP 标准输入输出）', {}, null);
   add('plugin config', '<agent>', '输出 codex / claude / cursor / vscode / generic 的插件配置', {}, null);
   add('models', '', '列出已接入的模型', {}, async () => ({models, unavailable: ['Sounds / Woosh','模型训练']}));

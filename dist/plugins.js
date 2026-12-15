@@ -1,3 +1,4 @@
+import {currentUser} from '/auth-session.js';
 const instructions = {
   codex:'在 Codex 用户配置 ~/.codex/config.toml 中合并 [mcp_servers.sanzo]，Windows 使用用户主目录下的 .codex 文件夹。',
   claude:'把 mcpServers.sanzo 对象作为 JSON 参数，用 claude mcp add-json --scope user sanzo 添加到 Claude Code。若只供当前项目使用，可合并到项目的 .mcp.json。',
@@ -68,3 +69,33 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     }
   });
 }
+
+const studioStates = {
+  offline:'未连接，歌曲使用 RunningHub',
+  cold:'等待首单，确认提交后将尝试唤醒 GPU',
+  warming:'等待 GPU 就绪，歌曲暂由 RunningHub 处理',
+  ready:'已就绪，可接收新歌曲',
+  busy:'正在生成或回传，其他新歌使用 RunningHub',
+  drain:'暂停接收新歌，等待当前结果'
+};
+const studioModels = {'ace-step':'ACE-Step XL','yue2':'YuE2','minimax-music':'MiniMax Music 3'};
+const guide = document.getElementById('studio-guide');
+const refresh = document.getElementById('refresh-studio');
+const info = document.getElementById('studio-state');
+async function checkStudio() {
+  refresh.disabled = true;
+  try {
+    const response = await fetch('/api/colab/status', {cache:'no-store'});
+    if ([401,403].includes(response.status)) { guide.hidden = true; return; }
+    if (!response.ok) throw Error();
+    const {state,models} = await response.json();
+    const labels = models?.map(m => studioModels[m]).filter(Boolean).join('、');
+    info.textContent = [studioStates[state], labels].filter(Boolean).join(' · ');
+  } catch {
+    info.textContent = '未能获取连接状态，请稍后刷新。';
+  } finally { refresh.disabled = false; }
+}
+refresh.addEventListener('click',checkStudio);
+currentUser().then(user => {
+  if (user?.role === 'admin') { guide.hidden = false; return checkStudio(); }
+}).catch(() => {});

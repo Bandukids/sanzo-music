@@ -1,9 +1,9 @@
 name: CLI
 on:
   push:
-    paths: ['cli/**', 'tests/cli.test.mjs', 'server/**', '.github/workflows/cli.yml']
+    paths: ['cli/**', 'tests/cli.test.mjs', 'tests/colab-session.test.mjs', 'server/**', '.github/workflows/cli.yml']
   pull_request:
-    paths: ['cli/**', 'tests/cli.test.mjs', 'server/**', '.github/workflows/cli.yml']
+    paths: ['cli/**', 'tests/cli.test.mjs', 'tests/colab-session.test.mjs', 'server/**', '.github/workflows/cli.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test --test-timeout=60000 tests/cli.test.mjs
+      - run: node --test --test-timeout=60000 tests/cli.test.mjs tests/colab-session.test.mjs
       - run: node cli/bin/sanzo.mjs --help
       - run: npm pack ./cli --dry-run

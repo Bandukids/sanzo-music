@@ -44,13 +44,13 @@ export async function accountEmail(ctx) {
   } finally { prompt.close(); }
 }
 
-export async function secret(ctx, fromStdin) {
+export async function secret(ctx, fromStdin, label='密码') {
   if (fromStdin) {
     // Remove only the line ending: spaces can be part of a password.
     return (await stdinText(ctx)).replace(/\r?\n$/, '');
   }
-  if (!ctx.stdin.isTTY || !ctx.stdin.setRawMode) throw new CliError('非交互登录请使用 --password-stdin。');
-  ctx.stderr.write('密码：');
+  if (!ctx.stdin.isTTY || !ctx.stdin.setRawMode) throw new CliError(label==='密码'?'非交互登录请使用 --password-stdin。':'请使用 --key-stdin 提供网关密钥。');
+  ctx.stderr.write(label+'：');
   const rawBefore = ctx.stdin.isRaw;
   ctx.stdin.setRawMode(true);
   ctx.stdin.resume();

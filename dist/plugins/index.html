@@ -43,6 +43,27 @@
     <div><h2 id="check-title">验证连接</h2><p>重启客户端，新建对话发送这段提示词。只查询状态，不消耗生成额度。</p></div>
     <div class="command"><span id="check-prompt">请调用 SANZO 的 sanzo_status 检查登录，再用 sanzo_models 列出可用模型。只做查询，不要生成作品。</span><button type="button" class="copy " data-copy="check-prompt"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制验证提示词</span></button></div>
   </section>
+  <section class="verify plugin-panel" id="studio-guide" aria-labelledby="studio-heading" hidden>
+    <div class="prompt-head">
+      <div><h2 id="studio-heading">个人算力 · ColabStudio</h2>
+        <p id="studio-state" role="status">正在检查本人会话…</p></div>
+      <button class="copy" id="refresh-studio" type="button">刷新状态</button>
+    </div>
+    <p>仅对当前管理员生效。GPU 启动期间由 RunningHub 生成，就绪后接收新的歌曲。原有任务留在提交时的渠道。</p>
+    <details>
+      <summary>连接本机算力</summary>
+      <ol>
+        <li><h3>准备个人会话</h3><p>按上方手动步骤安装 CLI 0.5.0 或更新版本，并用管理员账号登录。启动 ColabStudio，打开本机 8788 网关并创建专用 API Key。无需公网隧道。</p></li>
+        <li><h3>检查音乐工作流</h3><p>在终端提示时输入网关密钥，不要发到聊天里。检查不会启动 GPU。</p>
+          <div class="command"><code id="studio-check">sanzo colab check</code><button type="button" class="copy" data-copy="studio-check"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div>
+        </li>
+        <li><h3>开启 30 分钟创作会话</h3><p>请先确认 Colab 计算单元余额充足。保持终端打开，首次提交支持的歌曲后可自动唤醒一次 GPU。运行会消耗计算单元。</p>
+          <div class="command"><code id="studio-start">sanzo colab start --minutes 30</code><button type="button" class="copy" data-copy="studio-start"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#copy-icon"/></svg><span>复制</span></button></div>
+        </li>
+        <li><h3>结束与释放</h3><p>按 Ctrl+C 停止分流。请等音频保存后，在 ColabStudio 中释放不用的 GPU。断开连接不会主动关机。</p></li>
+      </ol>
+    </details>
+  </section>
   <div role="status" class="copy-status" aria-live="polite"></div>
 </main>
 </body></html>

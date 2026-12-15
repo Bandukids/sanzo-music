@@ -4,7 +4,7 @@ import {CliError} from './errors.mjs';
 import {SITE_ORIGIN, configPath, readConfig, validateCookie} from './config.mjs';
 import {createCommands} from './commands.mjs';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 const globalOptions = {
   help: {type: 'boolean', short: 'h', description: '显示帮助'},
   version: {type: 'boolean', short: 'v', description: '显示版本'},
@@ -62,7 +62,7 @@ export async function run(argv, {env = process.env, stdin = process.stdin, stdou
     const config = replacingSession ? {} : await readConfig(path);
     const cookie = env.SANZO_COOKIE || config.cookie;
     const client = new Client({cookie: cookie ? validateCookie(cookie) : undefined, timeout: options.timeout, fetchImpl, signal});
-    const result = await command.handler({options, args, command, configPath: path, config, url: SITE_ORIGIN, client, stdin, stdout, stderr, signal, sleepImpl,
+    const result = await command.handler({options, args, command, studioKey: env.SANZO_COLABSTUDIO_KEY, configPath: path, config, url: SITE_ORIGIN, client, stdin, stdout, stderr, signal, sleepImpl,
       progress: message => { if (!options.json) stderr.write(message + '\n'); }});
     stdout.write(JSON.stringify(result ?? {ok: true}, null, options.json ? 0 : 2) + '\n');
     return 0;

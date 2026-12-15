@@ -92,7 +92,7 @@ test('self-hosted browser journeys', {timeout: 180000}, async t => {
       assert.equal(await page.evaluate(() => window.copied), prompt);
       assert.equal(await copy.innerText(), '已复制');
     }
-    await page.locator('summary').click();
+    await page.getByText('手动安装与配置',{exact:true}).click();
     await page.locator('[data-copy="step-2"]').click();
     assert.equal(await page.evaluate(() => window.copied), 'sanzo plugin config generic');
     await page.evaluate(() => { window.denyCopy = true; });
@@ -106,9 +106,24 @@ test('self-hosted browser journeys', {timeout: 180000}, async t => {
     await page.locator('.mobile-menu-toggle').click();
     await page.locator('.sidebar-link[href="/plugins/"]').click();
     await page.waitForURL('**/plugins/');
-    await page.locator('summary').click();
+    await page.getByText('手动安装与配置',{exact:true}).click();
     assert.equal(await theme(), 'dark');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+
+  await t.test('personal compute setup is available to admins only', async t => {
+    const {page,context} = await tab(t);
+    await page.goto(origin+'/plugins/');
+    assert.equal(await page.locator('#studio-guide').isVisible(),false);
+    const invite = await createInvite(env.DB,'studio-admin@example.test',{role:'admin'});
+    const response = await context.request.post(origin+'/api/auth/accept',{data:{token:invite.token,password:pass}});
+    assert.equal(response.ok(),true);
+    await page.reload();
+    await page.locator('#studio-guide').waitFor();
+    await page.locator('#refresh-studio').click();
+    await page.waitForFunction(() => document.querySelector('#studio-state').textContent.includes('未连接'));
+    await page.locator('#studio-guide summary').click();
+    assert.equal(await page.locator('#studio-start').textContent(),'sanzo colab start --minutes 30');
   });
 
   await t.test('late releases update album choices without replacing the active editor', async t => {

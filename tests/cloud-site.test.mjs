@@ -125,3 +125,40 @@ test('Publication prepares branded pages only in the target directory',t=>{
  assert.ok(readFileSync(join(temp,'index.html'),'utf8').includes('google-site-verification'));
  assert.ok(readFileSync(join(temp,'_headers'),'utf8').includes('nosniff'));
 });
+
+test('Cloud personal bridge keeps login scope, claims once and writes an MP3 to Drive',async t=>{
+ const opts=await options(),driveRequest=opts.outboundService;
+ Object.assign(opts.bindings,{RUNNINGHUB_CN_API_KEY:'test-cn',DEEPSEEK_API_KEY:'test-ds'});
+ opts.outboundService=async request=>{
+   if(new URL(request.url).hostname==='api.deepseek.com'){
+     await request.text();
+     return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({duration:60,bpm:100})}}]});
+   }
+   return driveRequest(request);
+ };
+ const worker=new Miniflare(opts);
+ t.after(()=>worker.dispose());
+ const session=await worker.dispatchFetch(origin+'/api/auth/login',login());
+ const cookie=session.headers.get('set-cookie').split(';')[0];
+ await session.text();
+ const send=async (path,data)=>{
+   const init=login(data);
+   const res=await worker.dispatchFetch(origin+'/api/'+path,{...init,headers:{...init.headers,cookie,'x-sanzo-bridge':'b'.repeat(32)}});
+   const value=await res.json();
+   assert.ok(res.ok,JSON.stringify(value.error));return value;
+ };
+ const poll=()=>send('colab/poll',{state:'ready',models:['yue2']});
+ await poll();
+ const {job}=await send('generations',{title:'蓝色海岸',model:'yue2',styles:'piano',lyrics:'听见海',requestKey:'cloud-test-studio-01'});
+ assert.equal(job.status,'queued');
+ assert.equal((await poll()).job.id,job.id);
+ assert.equal((await poll()).job,undefined);
+ await send('colab/report',{state:'accepted',id:job.id,remote:'job-local'});
+ assert.equal((await poll()).active.remote,'job-local');
+ const upload=()=>worker.dispatchFetch(origin+'/api/colab/'+job.id+'/audio',{method:'POST',
+   headers:{'Content-Type':'audio/mpeg',cookie,'x-sanzo-bridge':'b'.repeat(32)},body:new Uint8Array([73,68,51,1,2,3,4])});
+ assert.equal((await (await upload()).json()).saved,true);
+ assert.equal((await (await upload()).json()).saved,true);
+ const res=await worker.dispatchFetch(origin+'/api/generations/'+job.id,{headers:{cookie}});
+ assert.equal((await res.json()).job.status,'succeeded');
+});

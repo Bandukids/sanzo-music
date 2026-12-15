@@ -1,6 +1,7 @@
 import {handleAssistant} from './assistant.mjs';
 import {handleLibrary} from './library.mjs';
-import {handleGenerations} from './generations.mjs';
+import {handleStudio} from './colab-session.mjs';
+import {handleGenerations,musicFields} from './generations.mjs';
 import {handleReleases} from './releases.mjs';
 import {handleCovers} from './covers.mjs';
 import {handleAuth,sessionUser} from './auth.mjs';
@@ -27,6 +28,7 @@ export async function serveApi(request,env,context,{client,fetchImpl=fetch}) {
    if(profile.quota-profile.bytes<8388608)return json({error:{message:'剩余空间不足 8 MB，请清理素材后再生成。'}},413);
   }
  }
+ if(url.pathname.startsWith('/api/colab/'))return handleStudio(request,env,user,musicFields);
  const internalHeaders=new Headers(headers);if(user){internalHeaders.set('oai-authenticated-user-id',user.id);internalHeaders.set('oai-authenticated-user-email',user.email);internalHeaders.set('cf-connecting-ip',user.id);}
  const internal=new Request(request,{headers:internalHeaders});
  const handler=url.pathname==='/api/assistant'?handleAssistant:url.pathname.startsWith('/api/generations')?handleGenerations:url.pathname.startsWith('/api/releases')?handleReleases:url.pathname.startsWith('/api/covers')?handleCovers:handleLibrary;
